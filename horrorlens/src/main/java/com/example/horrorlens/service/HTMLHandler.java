@@ -19,7 +19,8 @@ import java.util.Set;
 @Service
 public class HTMLHandler {
 
-    private static final int TIMEOUT_MS = 2800;
+    // 縮短單頁逾時至 1.8 秒，避免遇到 Cloudflare / 防爬蟲網站時拖慢整體搜尋體感
+    private static final int TIMEOUT_MS = 1800;
     private static final String USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 

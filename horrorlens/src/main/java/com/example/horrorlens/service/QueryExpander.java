@@ -41,6 +41,17 @@ public class QueryExpander {
         synonyms.put("返校", "Detention");
         synonyms.put("牠", "It");
         synonyms.put("屍速列車", "Train to Busan");
+        synonyms.put("破墓", "Exhuma");
+        synonyms.put("長腿", "Longlegs");
+        synonyms.put("宿怨", "Hereditary");
+        synonyms.put("鬼手鬼手請開口", "Talk to Me");
+        synonyms.put("異形", "Alien Romulus");
+        synonyms.put("沉默的羔羊", "The Silence of the Lambs");
+        synonyms.put("奪魂鋸", "Saw");
+        synonyms.put("孤兒怨", "Orphan");
+        synonyms.put("哭聲", "The Wailing");
+        synonyms.put("見鬼", "The Eye");
+        synonyms.put("雙瞳", "Double Vision");
 
         // 類型與地區中英對照 (報告 p.2 & p.5)
         synonyms.put("喪屍", "zombie");
@@ -70,6 +81,8 @@ public class QueryExpander {
         synonyms.put("溫子仁", "James Wan");
         synonyms.put("徐漢強", "John Hsu");
         synonyms.put("王淨", "Gingle Wang");
+        synonyms.put("伊藤潤二", "Junji Ito");
+        synonyms.put("史蒂芬金", "Stephen King");
     }
 
     /**

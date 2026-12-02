@@ -541,33 +541,49 @@
             const rawQuery = searchInput ? searchInput.value.trim() : '';
             if (!rawQuery) return;
 
+            // 排除無意義的英文冠詞與介系詞（避免 the、out 等亂標）
+            const stopWords = new Set([
+                'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with',
+                'and', 'or', 'but', 'is', 'are', 'was', 'were', 'be', 'out', 'it', 'its', 'that'
+            ]);
+
             const tokenSet = new Set();
             rawQuery.replace(/[《》]/g, ' ').split(/\s+/).forEach(w => {
-                if (w.length >= 1) tokenSet.add(w);
+                if (w.length >= 1 && !stopWords.has(w.toLowerCase())) {
+                    tokenSet.add(w);
+                }
             });
 
+            // 取得跨語系擴充片庫中的核心詞彙（排除通用後綴與英文停用詞）
             document.querySelectorAll('section span').forEach(span => {
                 const txt = span.textContent.trim();
                 if (txt.includes('horror movie') || txt.includes('恐怖電影')) {
                     txt.replace(/horror movie|恐怖電影|電影/gi, '')
-                    .split(/\s+/)
-                    .forEach(w => {
-                        if (w.length >= 2) tokenSet.add(w);
-                    });
+                       .split(/\s+/)
+                       .forEach(w => {
+                           if (w.length >= 2 && !stopWords.has(w.toLowerCase())) {
+                               tokenSet.add(w);
+                           }
+                       });
                 }
             });
 
+            // 依字詞長度由長到短排序，避免短詞先切斷長片名
             const tokens = Array.from(tokenSet).sort((a, b) => b.length - a.length);
             if (tokens.length === 0) return;
 
-            const escaped = tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-            const regex = new RegExp(`(${escaped.join('|')})`, 'gi');
+            // 純英數字詞加上 \b 單字邊界，避免切斷 mother / throughout 等單字；中文則直接比對
+            const patterns = tokens.map(t => {
+                const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return /^[a-zA-Z0-9]+$/.test(t) ? `\\b${esc}\\b` : esc;
+            });
+            const regex = new RegExp(`(${patterns.join('|')})`, 'gi');
 
             document.querySelectorAll('.highlightable').forEach(el => {
                 const safeText = el.textContent
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;');
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;');
                 el.innerHTML = safeText.replace(regex, '<mark class="keyword-highlight">$1</mark>');
             });
         }

@@ -80,9 +80,19 @@ public class WebPage {
         if (queryTerms != null) {
             for (String term : queryTerms) {
                 if (term == null || term.trim().isEmpty()) continue;
-                int qTitleHits = countKeyword(safeTitle, term.trim());
-                int qBodyHits = Math.min(countKeyword(safeBody, term.trim()), 15);
-                queryScore += (8.0 * qTitleHits + 4.0 * qBodyHits);
+                String cleanTerm = term.trim();
+                int qTitleHits = countKeyword(safeTitle, cleanTerm);
+                int qBodyHits = Math.min(countKeyword(safeBody, cleanTerm), 15);
+
+                // 防護單一中文字片名（如「咒」、「牠」）在內文被「詛咒」、「牠們」過度灌水
+                if (cleanTerm.length() == 1 && cleanTerm.matches("[\\u4e00-\\u9fa5]")) {
+                    int exactBookHits = countKeyword(safeTitle, "《" + cleanTerm + "》")
+                                      + countKeyword(safeBody, "《" + cleanTerm + "》");
+                    qBodyHits = Math.min(qBodyHits, 3);
+                    queryScore += (8.0 * qTitleHits + 3.0 * qBodyHits + 10.0 * Math.min(exactBookHits, 3));
+                } else {
+                    queryScore += (8.0 * qTitleHits + 4.0 * qBodyHits);
+                }
             }
         }
 

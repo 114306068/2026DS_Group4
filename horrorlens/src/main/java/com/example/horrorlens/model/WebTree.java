@@ -15,7 +15,8 @@ public class WebTree {
 
     private final WebNode root;
     private final Set<String> visited;
-    private static final int CANDIDATE_LIMIT = 5;
+    // 抓取前 3 個最相關候選子連結並挑最高 2 個，兼顧速度與深度
+    private static final int CANDIDATE_LIMIT = 3;
     private static final int KEEP_LIMIT = 2;
 
     public WebTree(WebPage rootPage) {
