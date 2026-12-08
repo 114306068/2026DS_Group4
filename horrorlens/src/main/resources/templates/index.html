@@ -305,7 +305,6 @@
         <section th:classappend="${query != null && !query.isEmpty()} ? 'mb-8 text-left flex flex-col md:flex-row md:items-center md:justify-between gap-4' : 'max-w-3xl mx-auto my-8 sm:my-14 text-center'">
             <div>
                 <a href="/" class="inline-flex items-left gap-3 group">
-                    <!-- 復古放映機鏡頭 SVG 圖示 -->
                     <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-red-950 to-stone-950 border border-red-800/60 flex items-center justify-center shadow-lg shadow-red-950/40 group-hover:border-red-500 transition-all">
                         <i class="fa-solid fa-film text-red-500 text-lg sm:text-xl"></i>
                     </div>
@@ -331,7 +330,7 @@
             </p>
         </section>
 
-        <!-- 搜尋表單區 -->
+        <!-- 搜尋表單區 + Google 風格即時預測下拉選單 -->
         <section class="max-w-3xl mx-auto mb-8">
             <form id="searchForm" action="/" method="get" class="relative">
                 <input type="hidden" name="apiKey" id="hiddenApiKey">
@@ -353,8 +352,8 @@
                     <button
                         type="button"
                         id="clearBtn"
-                        onclick="clearSearch()"
-                        class="hidden text-stone-500 hover:text-stone-300 px-2.5 py-2 transition-colors"
+                        onclick="SearchUIModule.clearSearch()"
+                        class="hidden text-stone-500 hover:text-stone-300 px-2.5 py-2 transition-colors cursor-pointer"
                         title="清除關鍵字"
                     >
                         <i class="fa-solid fa-xmark"></i>
@@ -368,24 +367,34 @@
                         <i class="fa-solid fa-eye text-xs text-red-200"></i>
                     </button>
                 </div>
+
+                <!-- Google 風格即時預測延伸查詢下拉選單 (Autocomplete) -->
+                <div id="autocompleteDropdown"
+                     class="hidden absolute left-0 right-0 mt-1.5 rounded-xl bg-[#111116] border border-red-900/60 shadow-2xl shadow-black/95 overflow-hidden z-30">
+                    <div class="px-3.5 py-1.5 text-[10px] font-reel-mono text-stone-500 border-b border-stone-800/80 flex items-center justify-between">
+                        <span><i class="fa-solid fa-wand-magic-sparkles text-red-500 mr-1"></i>預測延伸檢索建議</span>
+                        <span>CLICK TO SEARCH</span>
+                    </div>
+                    <ul id="autocompleteList" class="divide-y divide-stone-900/70"></ul>
+                </div>
             </form>
 
             <!-- 報告精選快速檢索標籤 (Quick Reels) -->
             <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
                 <span class="font-reel-mono text-stone-500 mr-1"><i class="fa-solid fa-clapperboard mr-1"></i>熱門片卷：</span>
-                <button type="button" onclick="quickSearch('咒 台灣 民俗 邪教')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
+                <button type="button" onclick="SearchUIModule.submitQuery('咒 台灣 民俗 邪教')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
                     《咒》台灣邪教
                 </button>
-                <button type="button" onclick="quickSearch('韓國 喪屍 屍速列車')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
+                <button type="button" onclick="SearchUIModule.submitQuery('韓國 喪屍 屍速列車')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
                     韓國喪屍
                 </button>
-                <button type="button" onclick="quickSearch('厲陰宅 惡魔')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
+                <button type="button" onclick="SearchUIModule.submitQuery('厲陰宅 惡魔')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
                     厲陰宅系列
                 </button>
-                <button type="button" onclick="quickSearch('仲夏魘 邪教 心理恐怖')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
+                <button type="button" onclick="SearchUIModule.submitQuery('仲夏魘 邪教 心理恐怖')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
                     邪教與心理恐怖
                 </button>
-                <button type="button" onclick="quickSearch('鬼店 Stephen King 經典')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
+                <button type="button" onclick="SearchUIModule.submitQuery('鬼店 Stephen King 經典')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
                     經典鬼店
                 </button>
             </div>
@@ -420,22 +429,6 @@
                     <span class="text-amber-500">英文查詢:</span>
                     <span th:text="${enQuery != null ? enQuery : query + ' horror movie'}">The Conjuring horror movie</span>
                 </span>
-            </div>
-            <!-- Stage 4: 從高分網頁自動萃取出來的「相關延伸推薦關鍵字」 -->
-            <div th:if="${relativeKeywords != null && !relativeKeywords.isEmpty()}"
-                 class="mt-3 pt-3 border-t border-stone-800/80 flex flex-wrap items-center gap-2 text-xs">
-                <span class="font-reel-mono text-amber-400/90 flex items-center gap-1.5 mr-1">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    <span>高分片庫關聯推薦（點擊延伸檢索）：</span>
-                </span>
-                <button th:each="relKw : ${relativeKeywords}"
-                        type="button"
-                        th:data-kw="${relKw}"
-                        onclick="appendRelativeSearch(this.getAttribute('data-kw'))"
-                        class="px-2.5 py-1 rounded-full bg-red-950/40 hover:bg-red-900/70 text-red-200 border border-red-800/60 hover:border-red-500 transition-all cursor-pointer inline-flex items-center gap-1">
-                    <i class="fa-solid fa-plus text-[9px] text-red-400"></i>
-                    <span th:text="${relKw}">邪教</span>
-                </button>
             </div>
         </section>
 
@@ -535,6 +528,28 @@
             <p class="text-sm text-stone-400 mb-4">
                 沒有找到與「<span class="text-red-400" th:text="${query}"></span>」高度關聯的恐怖電影網頁，建議嘗試上方熱門片卷或輸入英文片名。
             </p>
+        </section>
+
+        <!-- ==================== Stage 4：其他人也搜尋了以下項目（2 欄式推薦卡片） ==================== -->
+        <section th:if="${query != null && !query.isEmpty() && relativeKeywords != null && !relativeKeywords.isEmpty()}"
+                 class="mt-10 pt-7 border-t border-stone-800/80">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-horror-title text-lg sm:text-xl font-bold text-stone-200 tracking-wide">
+                    其他人也搜尋了以下項目
+                </h3>
+                <span class="font-reel-mono text-[11px] text-stone-500 hidden sm:inline">DERIVED FROM TOP-RANKED REELS</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button th:each="relKw : ${relativeKeywords}"
+                        type="button"
+                        th:data-kw="${relKw}"
+                        onclick="SearchUIModule.submitQuery(this.getAttribute('data-kw'))"
+                        class="group w-full px-4 py-3.5 rounded-xl bg-stone-900/85 hover:bg-red-950/40 border border-stone-800 hover:border-red-800/70 flex items-center justify-between gap-3 text-left transition-all cursor-pointer">
+                    <span class="text-sm font-medium text-stone-200 group-hover:text-red-200 truncate" th:text="${relKw}">咒 邪教</span>
+                    <i class="fa-solid fa-magnifying-glass text-xs text-stone-500 group-hover:text-red-400 shrink-0 transition-colors"></i>
+                </button>
+            </div>
         </section>
 
         <!-- 午夜特映 · 35mm 懸浮光束海報牆（置於三大特色上方，未搜尋時顯示） -->
@@ -766,336 +781,388 @@
         <div class="filmstrip-bar"></div>
     </footer>
 
-    <!-- 前端互動腳本 -->
+    <!-- ==================== 模組化前端腳本 ==================== -->
     <script>
-        const searchInput = document.getElementById('searchInput');
-        const clearBtn = document.getElementById('clearBtn');
-        const searchForm = document.getElementById('searchForm');
-        const loadingOverlay = document.getElementById('loadingOverlay');
-        const STORAGE_KEY = 'horrorlens_custom_tavily_key';
+        /**
+         * 模組 1：搜尋狀態與表單控制 (SearchUIModule)
+         */
+        const SearchUIModule = (() => {
+            const searchInput = document.getElementById('searchInput');
+            const clearBtn = document.getElementById('clearBtn');
+            const searchForm = document.getElementById('searchForm');
+            const loadingOverlay = document.getElementById('loadingOverlay');
 
-        // 更新右上角自訂金鑰狀態顯示
-        function refreshApiKeyStatus() {
-            const savedKey = localStorage.getItem(STORAGE_KEY) || '';
-            const statusText = document.getElementById('apiKeyStatusText');
-            const statusBtn = document.getElementById('apiKeyStatusBtn');
-            const hiddenInput = document.getElementById('hiddenApiKey');
-
-            if (hiddenInput) {
-                hiddenInput.value = savedKey;
+            function updateClearButton() {
+                if (!searchInput || !clearBtn) return;
+                clearBtn.classList.toggle('hidden', searchInput.value.trim().length === 0);
             }
-            if (statusText && statusBtn) {
-                if (savedKey.trim().length > 0) {
-                    statusText.textContent = '已套用自訂 API Key';
-                    statusBtn.classList.remove('text-stone-400');
-                    statusBtn.classList.add('text-amber-400', 'border-amber-900/60');
-                } else {
-                    statusText.textContent = '預設金鑰 (點此自訂 API)';
-                    statusBtn.classList.remove('text-amber-400', 'border-amber-900/60');
-                    statusBtn.classList.add('text-stone-400');
+
+            function clearSearch() {
+                if (!searchInput) return;
+                searchInput.value = '';
+                updateClearButton();
+                AutocompleteModule.hide();
+                searchInput.focus();
+            }
+
+            function showLoading() {
+                if (loadingOverlay) loadingOverlay.classList.remove('hidden');
+            }
+
+            function submitQuery(keyword) {
+                if (!searchInput || !searchForm) return;
+                AutocompleteModule.hide();
+                searchInput.value = keyword;
+                updateClearButton();
+                ApiKeyModule.syncToForm();
+                showLoading();
+                searchForm.submit();
+            }
+
+            function init() {
+                if (!searchInput || !searchForm) return;
+                updateClearButton();
+                searchInput.addEventListener('input', () => {
+                    updateClearButton();
+                    AutocompleteModule.onInput(searchInput.value);
+                });
+                searchInput.addEventListener('focus', () => {
+                    if (searchInput.value.trim().length > 0) {
+                        AutocompleteModule.onInput(searchInput.value);
+                    }
+                });
+                searchForm.addEventListener('submit', () => {
+                    if (searchInput.value.trim().length > 0) {
+                        ApiKeyModule.syncToForm();
+                        showLoading();
+                    }
+                });
+            }
+
+            return { init, clearSearch, submitQuery, getQuery: () => (searchInput ? searchInput.value.trim() : '') };
+        })();
+
+        /**
+         * 模組 2：自訂 API Key 管理 (ApiKeyModule)
+         */
+        const ApiKeyModule = (() => {
+            const STORAGE_KEY = 'horrorlens_custom_tavily_key';
+
+            function syncToForm() {
+                const savedKey = localStorage.getItem(STORAGE_KEY) || '';
+                const hiddenInput = document.getElementById('hiddenApiKey');
+                const statusText = document.getElementById('apiKeyStatusText');
+                const statusBtn = document.getElementById('apiKeyStatusBtn');
+
+                if (hiddenInput) hiddenInput.value = savedKey;
+                if (statusText && statusBtn) {
+                    const hasCustom = savedKey.trim().length > 0;
+                    statusText.textContent = hasCustom ? '已套用自訂 API Key' : '預設金鑰 (點此自訂 API)';
+                    statusBtn.classList.toggle('text-amber-400', hasCustom);
+                    statusBtn.classList.toggle('border-amber-900/60', hasCustom);
+                    statusBtn.classList.toggle('text-stone-400', !hasCustom);
                 }
             }
-        }
 
-        function openApiModal() {
-            document.getElementById('apiKeyInput').value = localStorage.getItem(STORAGE_KEY) || '';
-            document.getElementById('apiModal').classList.remove('hidden');
-        }
+            function openModal() {
+                document.getElementById('apiKeyInput').value = localStorage.getItem(STORAGE_KEY) || '';
+                document.getElementById('apiModal').classList.remove('hidden');
+            }
 
-        function closeApiModal() {
-            document.getElementById('apiModal').classList.add('hidden');
-        }
+            function closeModal() {
+                document.getElementById('apiModal').classList.add('hidden');
+            }
 
-        function saveApiKey() {
-            const val = document.getElementById('apiKeyInput').value.trim();
-            if (val) {
-                localStorage.setItem(STORAGE_KEY, val);
-            } else {
+            function save() {
+                const val = document.getElementById('apiKeyInput').value.trim();
+                val ? localStorage.setItem(STORAGE_KEY, val) : localStorage.removeItem(STORAGE_KEY);
+                syncToForm();
+                closeModal();
+            }
+
+            function clear() {
                 localStorage.removeItem(STORAGE_KEY);
+                document.getElementById('apiKeyInput').value = '';
+                syncToForm();
+                closeModal();
             }
-            refreshApiKeyStatus();
-            closeApiModal();
-        }
 
-        function clearApiKey() {
-            localStorage.removeItem(STORAGE_KEY);
-            document.getElementById('apiKeyInput').value = '';
-            refreshApiKeyStatus();
-            closeApiModal();
-        }
-
-        // 控制清除按鈕顯示
-        function updateClearButton() {
-            if (searchInput && clearBtn) {
-                if (searchInput.value.trim().length > 0) {
-                    clearBtn.classList.remove('hidden');
-                } else {
-                    clearBtn.classList.add('hidden');
+            function cleanUrlParam() {
+                if (window.location.search.includes('apiKey=')) {
+                    const url = new URL(window.location.href);
+                    url.searchParams.delete('apiKey');
+                    window.history.replaceState({}, '', url.toString());
                 }
             }
-        }
 
-        if (searchInput) {
-            searchInput.addEventListener('input', updateClearButton);
-            updateClearButton();
-        }
+            return { syncToForm, openModal, closeModal, save, clear, cleanUrlParam };
+        })();
 
-        function clearSearch() {
-            searchInput.value = '';
-            updateClearButton();
-            searchInput.focus();
-        }
+        /**
+         * 模組 3：Google 風格即時下拉預測建議 (AutocompleteModule)
+         */
+        const AutocompleteModule = (() => {
+            const FALLBACK_POOL = [
+                "咒 台灣 民俗 邪教", "咒 大黑佛母 劇情解析", "韓國 喪屍 屍速列車",
+                "厲陰宅 溫子仁 驅魔", "仲夏魘 邪教 心理恐怖", "鬼店 史蒂芬金 經典恐怖"
+            ];
+            let debounceTimer = null;
 
-        // 點擊熱門片卷標籤直接搜尋
-        function quickSearch(keyword) {
-            searchInput.value = keyword;
-            updateClearButton();
-            refreshApiKeyStatus();
-            showLoading();
-            searchForm.submit();
-        }
-
-        // 點擊由高分網頁萃取出來的「相關延伸推薦關鍵字」，自動疊加並重新檢索
-        function appendRelativeSearch(relKw) {
-            if (!relKw) return;
-            const cleanRel = relKw.replace(/[《》]/g, '').trim();
-            const current = searchInput.value.trim();
-            if (!current.toLowerCase().includes(cleanRel.toLowerCase())) {
-                searchInput.value = current ? `${current} ${cleanRel}` : cleanRel;
-            } else {
-                searchInput.value = cleanRel;
+            function hide() {
+                const dropdown = document.getElementById('autocompleteDropdown');
+                if (dropdown) dropdown.classList.add('hidden');
             }
-            updateClearButton();
-            refreshApiKeyStatus();
-            showLoading();
-            searchForm.submit();
-        }
 
-        // 送出表單時顯示膠卷轉動動畫並帶入自訂金鑰
-        function showLoading() {
-            if (loadingOverlay) {
-                loadingOverlay.classList.remove('hidden');
-            }
-        }
-
-        if (searchForm) {
-            searchForm.addEventListener('submit', function () {
-                if (searchInput.value.trim().length > 0) {
-                    refreshApiKeyStatus();
-                    showLoading();
+            function renderList(suggestions, rawQuery) {
+                const dropdown = document.getElementById('autocompleteDropdown');
+                const listEl = document.getElementById('autocompleteList');
+                if (!dropdown || !listEl || !suggestions || suggestions.length === 0) {
+                    hide();
+                    return;
                 }
-            });
-        }
 
-        // 展開/收合 WebTree 子節點抽屜
-        function toggleChildren(elementId) {
-            const el = document.getElementById(elementId);
-            if (el) {
-                el.classList.toggle('hidden');
+                const escapedQ = rawQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`(${escapedQ})`, 'gi');
+
+                listEl.innerHTML = suggestions.map(sug => {
+                    const safe = sug.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    const highlighted = safe.replace(regex, '<strong class="text-red-400 font-bold">$1</strong>');
+                    const jsArg = sug.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return `
+                        <li>
+                            <button type="button"
+                                    onclick="SearchUIModule.submitQuery('${jsArg}')"
+                                    class="w-full px-4 py-2.5 text-left text-sm text-stone-300 hover:bg-red-950/40 hover:text-stone-100 flex items-center gap-3 transition-colors cursor-pointer">
+                                <i class="fa-solid fa-magnifying-glass text-xs text-stone-500"></i>
+                                <span class="truncate">${highlighted}</span>
+                            </button>
+                        </li>
+                    `;
+                }).join('');
+
+                dropdown.classList.remove('hidden');
             }
-        }
 
-        // 自動將搜尋關鍵字在標題與摘要中「反紅」高亮顯示
-        function highlightKeywords() {
-            const rawQuery = searchInput ? searchInput.value.trim() : '';
-            if (!rawQuery) return;
+            function onInput(rawVal) {
+                const q = rawVal.trim();
+                if (!q) {
+                    hide();
+                    return;
+                }
 
-            const stopWords = new Set([
+                clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(async () => {
+                    try {
+                        const resp = await fetch(`/api/suggest?q=${encodeURIComponent(q)}`);
+                        if (resp.ok) {
+                            const data = await resp.json();
+                            renderList(data, q);
+                            return;
+                        }
+                    } catch (_) {
+                        // 後端離線時自動啟用本地備援
+                    }
+                    const local = FALLBACK_POOL.filter(item => item.toLowerCase().includes(q.toLowerCase()));
+                    local.push(`${q} 恐怖電影推薦`, `${q} 影評解析`);
+                    renderList(local.slice(0, 6), q);
+                }, 140);
+            }
+
+            function init() {
+                document.addEventListener('click', (e) => {
+                    const form = document.getElementById('searchForm');
+                    if (form && !form.contains(e.target)) hide();
+                });
+            }
+
+            return { init, onInput, hide };
+        })();
+
+        /**
+         * 模組 4：關鍵字血光反紅高亮 (HighlightModule)
+         */
+        const HighlightModule = (() => {
+            const STOP_WORDS = new Set([
                 'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with',
                 'and', 'or', 'but', 'is', 'are', 'was', 'were', 'be', 'out', 'it', 'its', 'that'
             ]);
 
-            const tokenSet = new Set();
-            rawQuery.replace(/[《》]/g, ' ').split(/\s+/).forEach(w => {
-                if (w.length >= 1 && !stopWords.has(w.toLowerCase())) {
-                    tokenSet.add(w);
-                }
-            });
+            function apply() {
+                const rawQuery = SearchUIModule.getQuery();
+                if (!rawQuery) return;
 
-            document.querySelectorAll('section span').forEach(span => {
-                const txt = span.textContent.trim();
-                if (txt.includes('horror movie') || txt.includes('恐怖電影')) {
-                    txt.replace(/horror movie|恐怖電影|電影/gi, '')
-                       .split(/\s+/)
-                       .forEach(w => {
-                           if (w.length >= 2 && !stopWords.has(w.toLowerCase())) {
-                               tokenSet.add(w);
-                           }
-                       });
-                }
-            });
+                const tokenSet = new Set();
+                rawQuery.replace(/[《》]/g, ' ').split(/\s+/).forEach(w => {
+                    if (w.length >= 1 && !STOP_WORDS.has(w.toLowerCase())) tokenSet.add(w);
+                });
 
-            const tokens = Array.from(tokenSet).sort((a, b) => b.length - a.length);
-            if (tokens.length === 0) return;
+                document.querySelectorAll('section span').forEach(span => {
+                    const txt = span.textContent.trim();
+                    if (txt.includes('horror movie') || txt.includes('恐怖電影')) {
+                        txt.replace(/horror movie|恐怖電影|電影/gi, '').split(/\s+/).forEach(w => {
+                            if (w.length >= 2 && !STOP_WORDS.has(w.toLowerCase())) tokenSet.add(w);
+                        });
+                    }
+                });
 
-            const patterns = tokens.map(t => {
-                const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                return /^[a-zA-Z0-9]+$/.test(t) ? `\\b${esc}\\b` : esc;
-            });
-            const regex = new RegExp(`(${patterns.join('|')})`, 'gi');
+                const tokens = Array.from(tokenSet).sort((a, b) => b.length - a.length);
+                if (tokens.length === 0) return;
 
-            document.querySelectorAll('.highlightable').forEach(el => {
-                const safeText = el.textContent
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;');
-                el.innerHTML = safeText.replace(regex, '<mark class="keyword-highlight">$1</mark>');
-            });
-        }
+                const patterns = tokens.map(t => {
+                    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    return /^[a-zA-Z0-9]+$/.test(t) ? `\\b${esc}\\b` : esc;
+                });
+                const regex = new RegExp(`(${patterns.join('|')})`, 'gi');
 
-        document.addEventListener('DOMContentLoaded', () => {
-            refreshApiKeyStatus();
-            highlightKeywords();
-
-            // 載入完成後若網址列帶有 apiKey 參數，自動清理網址列保持視覺整潔
-            if (window.location.search.includes('apiKey=')) {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('apiKey');
-                window.history.replaceState({}, '', url.toString());
+                document.querySelectorAll('.highlightable').forEach(el => {
+                    const safe = el.textContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    el.innerHTML = safe.replace(regex, '<mark class="keyword-highlight">$1</mark>');
+                });
             }
 
-            initSpotlightCarousel();
-        });
+            return { apply };
+        })();
 
-        // ==================== 午夜特映 · 懸浮光束海報牆控制 ====================
-        let activePosterIdx = 2;
+        /**
+         * 模組 5：午夜特映懸浮聚光燈海報牆 (PosterCarouselModule)
+         */
+        const PosterCarouselModule = (() => {
+            let activeIdx = 2;
 
-        function setSpotlightIndex(targetIdx) {
-            const carousel = document.getElementById('posterCarousel');
-            if (!carousel) return;
-            const slides = carousel.querySelectorAll('.poster-slide');
-            const dots = document.querySelectorAll('#posterDots button');
-            if (targetIdx < 0 || targetIdx >= slides.length) return;
+            function setSpotlight(targetIdx) {
+                const carousel = document.getElementById('posterCarousel');
+                if (!carousel) return;
+                const slides = carousel.querySelectorAll('.poster-slide');
+                const dots = document.querySelectorAll('#posterDots button');
+                if (targetIdx < 0 || targetIdx >= slides.length) return;
 
-            activePosterIdx = targetIdx;
-            slides.forEach((slide, idx) => {
-                slide.classList.toggle('is-spotlight', idx === activePosterIdx);
-            });
-            dots.forEach((dot, idx) => {
-                if (idx === activePosterIdx) {
-                    dot.classList.remove('w-2.5', 'bg-stone-700');
-                    dot.classList.add('w-6', 'bg-red-600');
-                } else {
-                    dot.classList.remove('w-6', 'bg-red-600');
-                    dot.classList.add('w-2.5', 'bg-stone-700');
-                }
-            });
-        }
+                activeIdx = targetIdx;
+                slides.forEach((slide, idx) => slide.classList.toggle('is-spotlight', idx === activeIdx));
+                dots.forEach((dot, idx) => {
+                    dot.classList.toggle('w-6', idx === activeIdx);
+                    dot.classList.toggle('bg-red-600', idx === activeIdx);
+                    dot.classList.toggle('w-2.5', idx !== activeIdx);
+                    dot.classList.toggle('bg-stone-700', idx !== activeIdx);
+                });
+            }
 
-        function focusPosterByIndex(targetIdx) {
-            const carousel = document.getElementById('posterCarousel');
-            if (!carousel) return;
-            const slides = carousel.querySelectorAll('.poster-slide');
-            if (targetIdx < 0 || targetIdx >= slides.length) return;
+            function focusByIndex(targetIdx) {
+                const carousel = document.getElementById('posterCarousel');
+                if (!carousel) return;
+                const slides = carousel.querySelectorAll('.poster-slide');
+                if (targetIdx < 0 || targetIdx >= slides.length) return;
 
-            const targetSlide = slides[targetIdx];
-            const scrollLeft = targetSlide.offsetLeft - (carousel.clientWidth / 2) + (targetSlide.offsetWidth / 2);
-            carousel.scrollTo({ left: scrollLeft, behavior: 'smooth' });
-            setSpotlightIndex(targetIdx);
-        }
+                const targetSlide = slides[targetIdx];
+                carousel.scrollTo({
+                    left: targetSlide.offsetLeft - (carousel.clientWidth / 2) + (targetSlide.offsetWidth / 2),
+                    behavior: 'smooth'
+                });
+                setSpotlight(targetIdx);
+            }
 
-        function shiftPosterCarousel(direction) {
-            const carousel = document.getElementById('posterCarousel');
-            if (!carousel) return;
-            const total = carousel.querySelectorAll('.poster-slide').length;
-            const nextIdx = (activePosterIdx + direction + total) % total;
-            focusPosterByIndex(nextIdx);
-        }
+            function shift(direction) {
+                const carousel = document.getElementById('posterCarousel');
+                if (!carousel) return;
+                const total = carousel.querySelectorAll('.poster-slide').length;
+                focusByIndex((activeIdx + direction + total) % total);
+            }
 
-        function initSpotlightCarousel() {
-            const carousel = document.getElementById('posterCarousel');
-            if (!carousel) return;
-            const slides = Array.from(carousel.querySelectorAll('.poster-slide'));
+            function init() {
+                const carousel = document.getElementById('posterCarousel');
+                if (!carousel) return;
+                const slides = Array.from(carousel.querySelectorAll('.poster-slide'));
 
-            // 1. 滑動時自動計算最靠近畫面中央的海報並點亮 Spotlight
-            let scrollTicking = false;
-            carousel.addEventListener('scroll', () => {
-                if (!scrollTicking) {
+                let scrollTicking = false;
+                carousel.addEventListener('scroll', () => {
+                    if (scrollTicking) return;
+                    scrollTicking = true;
                     window.requestAnimationFrame(() => {
                         const center = carousel.scrollLeft + (carousel.clientWidth / 2);
                         let closestIdx = 0;
                         let minDistance = Infinity;
-
                         slides.forEach((slide, idx) => {
-                            const slideCenter = slide.offsetLeft + (slide.offsetWidth / 2);
-                            const dist = Math.abs(center - slideCenter);
+                            const dist = Math.abs(center - (slide.offsetLeft + slide.offsetWidth / 2));
                             if (dist < minDistance) {
                                 minDistance = dist;
                                 closestIdx = idx;
                             }
                         });
-
-                        setSpotlightIndex(closestIdx);
+                        setSpotlight(closestIdx);
                         scrollTicking = false;
                     });
-                    scrollTicking = true;
-                }
-            });
-
-            // 2. 滑鼠在海報牆區域內移動時，直接平滑跟隨游標左右滑動（免按住拖曳）
-            let targetScrollLeft = carousel.scrollLeft;
-            let isHoveringCarousel = false;
-            let hoverRafId = null;
-
-            function smoothHoverPan() {
-                if (isHoveringCarousel) {
-                    const diff = targetScrollLeft - carousel.scrollLeft;
-                    if (Math.abs(diff) > 0.5) {
-                        carousel.scrollLeft += diff * 0.14;
-                    }
-                    hoverRafId = window.requestAnimationFrame(smoothHoverPan);
-                } else {
-                    hoverRafId = null;
-                }
-            }
-
-            carousel.addEventListener('mouseenter', () => {
-                isHoveringCarousel = true;
-                targetScrollLeft = carousel.scrollLeft;
-                carousel.style.scrollBehavior = 'auto';
-                if (!hoverRafId) {
-                    hoverRafId = window.requestAnimationFrame(smoothHoverPan);
-                }
-            });
-
-            carousel.addEventListener('mouseleave', () => {
-                isHoveringCarousel = false;
-                carousel.style.scrollBehavior = 'smooth';
-            });
-
-            carousel.addEventListener('mousemove', (e) => {
-                const rect = carousel.getBoundingClientRect();
-                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - rect.width * 0.12) / (rect.width * 0.76)));
-                const maxScroll = carousel.scrollWidth - carousel.clientWidth;
-                targetScrollLeft = ratio * maxScroll;
-            });
-
-            // 滑鼠直接指到哪張海報，聚光燈就立刻跟隨照亮哪一張
-            slides.forEach((slide, idx) => {
-                slide.addEventListener('mouseenter', () => {
-                    setSpotlightIndex(idx);
                 });
-            });
 
-            // 3. 支援滑鼠滾輪在海報牆上直接橫向捲動
-            carousel.addEventListener('wheel', (e) => {
-                if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                    e.preventDefault();
-                    carousel.scrollLeft += e.deltaY * 1.1;
-                    targetScrollLeft = carousel.scrollLeft;
+                let targetScrollLeft = carousel.scrollLeft;
+                let isHovering = false;
+                let rafId = null;
+
+                function smoothPan() {
+                    if (!isHovering) { rafId = null; return; }
+                    const diff = targetScrollLeft - carousel.scrollLeft;
+                    if (Math.abs(diff) > 0.5) carousel.scrollLeft += diff * 0.14;
+                    rafId = window.requestAnimationFrame(smoothPan);
                 }
-            }, { passive: false });
 
-            // 4. 初始化定位在中間片單（第 3 張，索引 2），讓一開始左右兩側都有海報環繞
-            const initialIdx = Math.floor((slides.length - 1) / 2);
-            const initialSlide = slides[initialIdx];
-            if (initialSlide) {
-                carousel.style.scrollBehavior = 'auto';
-                carousel.scrollLeft = initialSlide.offsetLeft - (carousel.clientWidth / 2) + (initialSlide.offsetWidth / 2);
-                carousel.style.scrollBehavior = 'smooth';
+                carousel.addEventListener('mouseenter', () => {
+                    isHovering = true;
+                    targetScrollLeft = carousel.scrollLeft;
+                    carousel.style.scrollBehavior = 'auto';
+                    if (!rafId) rafId = window.requestAnimationFrame(smoothPan);
+                });
+
+                carousel.addEventListener('mouseleave', () => {
+                    isHovering = false;
+                    carousel.style.scrollBehavior = 'smooth';
+                });
+
+                carousel.addEventListener('mousemove', (e) => {
+                    const rect = carousel.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - rect.width * 0.12) / (rect.width * 0.76)));
+                    targetScrollLeft = ratio * (carousel.scrollWidth - carousel.clientWidth);
+                });
+
+                slides.forEach((slide, idx) => slide.addEventListener('mouseenter', () => setSpotlight(idx)));
+
+                carousel.addEventListener('wheel', (e) => {
+                    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        e.preventDefault();
+                        carousel.scrollLeft += e.deltaY * 1.1;
+                        targetScrollLeft = carousel.scrollLeft;
+                    }
+                }, { passive: false });
+
+                const initialIdx = Math.floor((slides.length - 1) / 2);
+                const initialSlide = slides[initialIdx];
+                if (initialSlide) {
+                    carousel.style.scrollBehavior = 'auto';
+                    carousel.scrollLeft = initialSlide.offsetLeft - (carousel.clientWidth / 2) + (initialSlide.offsetWidth / 2);
+                    carousel.style.scrollBehavior = 'smooth';
+                }
+                setSpotlight(initialIdx);
             }
-            setSpotlightIndex(initialIdx);
-        }
+
+            return { init, focusByIndex, shift };
+        })();
+
+        // 保留既有 HTML onclick 屬性相容介面
+        const openApiModal = () => ApiKeyModule.openModal();
+        const closeApiModal = () => ApiKeyModule.closeModal();
+        const saveApiKey = () => ApiKeyModule.save();
+        const clearApiKey = () => ApiKeyModule.clear();
+        const clearSearch = () => SearchUIModule.clearSearch();
+        const quickSearch = (kw) => SearchUIModule.submitQuery(kw);
+        const focusPosterByIndex = (idx) => PosterCarouselModule.focusByIndex(idx);
+        const shiftPosterCarousel = (dir) => PosterCarouselModule.shift(dir);
+        const toggleChildren = (id) => document.getElementById(id)?.classList.toggle('hidden');
+
+        document.addEventListener('DOMContentLoaded', () => {
+            ApiKeyModule.syncToForm();
+            ApiKeyModule.cleanUrlParam();
+            SearchUIModule.init();
+            AutocompleteModule.init();
+            HighlightModule.apply();
+            PosterCarouselModule.init();
+        });
     </script>
 </body>
 </html>
