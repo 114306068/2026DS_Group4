@@ -23,12 +23,16 @@ public class SearchController {
     }
 
     @GetMapping("/")
-    public String index(@RequestParam(value = "query", required = false) String query, Model model) {
+    public String index(
+        @RequestParam(value = "query", required = false) String query,
+        @RequestParam(value = "apiKey", required = false) String apiKey,
+        Model model
+    ) {
         model.addAttribute("query", query);
 
         if (query != null && !query.trim().isEmpty()) {
             String trimmedQuery = query.trim();
-            List<WebTree> trees = searchEngine.search(trimmedQuery);
+            List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
 
             model.addAttribute("trees", trees);
             model.addAttribute("zhQuery", searchEngine.getExpandedZh(trimmedQuery));

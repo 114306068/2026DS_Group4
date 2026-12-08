@@ -33,8 +33,19 @@ public class TavilyQuery {
     private final RestTemplate restTemplate = new RestTemplate();
 
     public List<WebPage> query(String searchQuery, int maxResults) {
+        return query(searchQuery, maxResults, null);
+    }
+
+    public List<WebPage> query(String searchQuery, int maxResults, String customApiKey) {
         List<WebPage> pages = new ArrayList<>();
-        if (!tavilyEnabled || apiKey == null || apiKey.trim().isEmpty() || searchQuery == null || searchQuery.isEmpty()) {
+        // 優先使用使用者自訂的 API Key，若未提供則退回使用伺服器環境變數預設金鑰
+        String effectiveKey = (customApiKey != null && !customApiKey.trim().isEmpty())
+            ? customApiKey.trim()
+            : (apiKey != null ? apiKey.trim() : "");
+
+        boolean hasValidKey = !effectiveKey.isEmpty();
+        if ((!tavilyEnabled && (customApiKey == null || customApiKey.trim().isEmpty()))
+            || !hasValidKey || searchQuery == null || searchQuery.isEmpty()) {
             return pages;
         }
 
@@ -43,7 +54,7 @@ public class TavilyQuery {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
-            headers.setBearerAuth(apiKey.trim());
+            headers.setBearerAuth(effectiveKey);
 
             Map<String, Object> body = new HashMap<>();
             body.put("query", searchQuery);

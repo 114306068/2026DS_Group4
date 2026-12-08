@@ -198,18 +198,60 @@
             </div>
             <div class="flex items-center gap-4">
                 <span class="hidden sm:inline">MIDNIGHT CINEMA</span>
-                <a href="/" class="text-stone-400 hover:text-red-400 transition-colors">
-                    <i class="fa-solid fa-rotate-left mr-1"></i>重置放映機
+                <button type="button" id="apiKeyStatusBtn" onclick="openApiModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-stone-900 hover:bg-red-950/70 text-stone-400 hover:text-red-300 border border-stone-800 transition-colors cursor-pointer">
+                    <i class="fa-solid fa-key text-[10px] text-amber-500"></i>
+                    <span id="apiKeyStatusText">預設金鑰 (點此自訂 API)</span>
+                </button>
+                <a href="/" class="inline-flex items-center text-stone-400 hover:text-red-400 transition-colors">
+                    <i class="fa-solid fa-rotate-left mr-1.5"></i><span>重置放映機</span>
                 </a>
             </div>
         </div>
     </header>
 
+    <!-- 使用者自訂 API 金鑰設定彈窗（僅存於瀏覽器 localStorage，不留在網址或伺服器） -->
+    <div id="apiModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#111116] border border-red-900/60 rounded-2xl max-w-md w-full p-6 shadow-2xl shadow-red-950/60">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-horror-title text-lg font-bold text-stone-100 flex items-center gap-2">
+                    <i class="fa-solid fa-key text-red-500"></i>
+                    <span>自訂 Tavily API Key</span>
+                </h3>
+                <button type="button" onclick="closeApiModal()" class="text-stone-500 hover:text-stone-200 cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <p class="text-xs text-stone-400 leading-relaxed mb-4">
+                若您有自己的 <strong class="text-stone-200">Tavily API Key</strong>，可在此輸入使用（僅儲存於您目前瀏覽器的本地端）；若留空則自動使用系統預設片庫金鑰。
+            </p>
+            <input
+                type="password"
+                id="apiKeyModalInput"
+                placeholder="tvly-xxxxxxxxxxxxxxxxxxxxxxxx"
+                class="w-full bg-stone-950 border border-stone-800 focus:border-red-600 rounded-lg px-3.5 py-2.5 text-sm text-stone-100 font-reel-mono focus:outline-none mb-4"
+            >
+            <div class="flex items-center justify-between gap-2">
+                <button type="button" onclick="clearCustomApiKey()" class="text-xs text-stone-500 hover:text-red-400 px-3 py-2 cursor-pointer">
+                    恢復系統預設
+                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeApiModal()" class="px-4 py-2 rounded-lg text-xs text-stone-300 bg-stone-900 hover:bg-stone-800 cursor-pointer">
+                        取消
+                    </button>
+                    <button type="button" onclick="saveCustomApiKey()" class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-red-800 hover:bg-red-700 border border-red-600/40 cursor-pointer">
+                        儲存設定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- 主要內容區 -->
     <main class="relative z-10 flex-grow max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
 
         <!-- 品牌 Logo 與標語區（有搜尋結果時自動縮小為緊湊版型） -->
-        <section th:classappend="${query != null && !query.isEmpty()} ? 'mb-8 text-left flex flex-col md:flex-row md:items-center md:justify-between gap-4' : 'max-w-3xl mx-auto my-8 sm:my-14 text-center'">            <div>
+        <section th:classappend="${query != null && !query.isEmpty()} ? 'mb-8 text-left flex flex-col md:flex-row md:items-center md:justify-between gap-4' : 'max-w-3xl mx-auto my-8 sm:my-14 text-center'">
+            <div>
                 <a href="/" class="inline-flex items-left gap-3 group">
                     <!-- 復古放映機鏡頭 SVG 圖示 -->
                     <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-red-950 to-stone-950 border border-red-800/60 flex items-center justify-center shadow-lg shadow-red-950/40 group-hover:border-red-500 transition-all">
@@ -220,7 +262,7 @@
                             HORROR<span class="text-red-600">LENS</span>
                         </h1>
                         <p th:classappend="${query != null && !query.isEmpty()} ? 'text-left' : 'text-center'"
-                           class="font-typewriter text-[11px] sm:text-xs tracking-[0.25em] text-stone-400 uppercase mt-1.5">                            
+                           class="font-typewriter text-[11px] sm:text-xs tracking-[0.25em] text-stone-400 uppercase mt-1.5">
                            恐怖透視鏡 · 午夜電影檔案庫
                         </p>
                     </div>
@@ -236,12 +278,14 @@
                 輸入關鍵字，喚醒<span class="text-red-400 font-medium">內心深處的恐懼......</span>
             </p>
 
-            <br></br>
+            <br th:if="${query == null || query.isEmpty()}">
         </section>
 
         <!-- 搜尋表單區 -->
         <section class="max-w-3xl mx-auto mb-8">
             <form id="searchForm" action="/" method="get" class="relative">
+                <!-- 隱藏欄位：送出搜尋時自動帶入使用者儲存於瀏覽器的自訂 API Key -->
+                <input type="hidden" id="hiddenApiKey" name="apiKey" value="">
                 <div class="horror-search-box rounded-xl flex items-center p-1.5 sm:p-2">
                     <div class="pl-3 sm:pl-4 pr-2 text-red-600/80">
                         <i class="fa-solid fa-magnifying-glass text-base sm:text-lg"></i>
@@ -358,7 +402,7 @@
                 <!-- 網頁標題連結 -->
                 <h2 class="text-lg sm:text-xl font-bold text-stone-100 hover:text-red-400 transition-colors mb-2 leading-snug">
                     <a th:href="${tree.root.page.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2">
-                        <span th:text="${tree.root.page.title}">電影標題範例</span>
+                        <span class="highlightable" th:text="${tree.root.page.title}">電影標題範例</span>
                         <i class="fa-solid fa-arrow-up-right-from-square text-xs text-stone-500"></i>
                     </a>
                 </h2>
@@ -388,13 +432,13 @@
                         <i class="fa-solid fa-chevron-down text-[10px]"></i>
                     </button>
                 </div>
-               
+
                 <!-- 可展開的延伸閱讀抽屜 -->
                 <div th:if="${!tree.root.children.isEmpty()}" th:id="'children-' + ${iterStat.index}" class="hidden mt-3 pl-4 border-l-2 border-red-900/60 space-y-2.5">
                     <div th:each="child : ${tree.root.children}" class="p-3 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
                         <div class="flex items-center justify-between gap-2 mb-1">
                             <a th:href="${child.page.url}" target="_blank" rel="noopener noreferrer"
-                               class="font-medium text-stone-200 hover:text-red-400 truncate"
+                               class="highlightable font-medium text-stone-200 hover:text-red-400 truncate"
                                th:text="${child.page.title}">延伸閱讀標題</a>
                             <span class="font-reel-mono text-amber-400/90 shrink-0"
                                   th:text="'關聯度 +' + ${#numbers.formatDecimal(child.page.score * 0.5, 1, 1)}">
@@ -407,7 +451,7 @@
             </article>
         </section>
 
-        <!-- 情況 B：兼容你目前舊版 Controller 的 results (Map<String, String>)，過渡期也能直接用！ -->
+        <!-- 情況 B：兼容舊版 Controller 的 results (Map<String, String>) -->
         <section th:if="${(trees == null || trees.isEmpty()) && results != null && !results.isEmpty()}" class="space-y-4">
             <article th:each="entry, iterStat : ${results}" class="reel-card rounded-xl p-5">
                 <div class="font-reel-mono text-xs text-red-400 mb-1" th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</div>
@@ -428,7 +472,7 @@
             </p>
         </section>
 
-        <!-- 首頁特色說明卡片（僅在未搜尋時顯示，方便報告展示架構亮點） -->
+        <!-- 首頁特色說明卡片（僅在未搜尋時顯示） -->
         <section th:if="${query == null || query.isEmpty()}" class="mt-14 grid grid-cols-1 md:grid-cols-3 gap-5">
             <div class="p-5 rounded-xl bg-stone-900/40 border border-stone-800/80 hover:border-red-900/50 transition-colors">
                 <div class="w-9 h-9 rounded-lg bg-red-950/60 border border-red-900/50 flex items-center justify-center text-red-500 mb-3">
@@ -482,6 +526,52 @@
         const clearBtn = document.getElementById('clearBtn');
         const searchForm = document.getElementById('searchForm');
         const loadingOverlay = document.getElementById('loadingOverlay');
+        const hiddenApiKey = document.getElementById('hiddenApiKey');
+        const CUSTOM_KEY_STORAGE = 'horrorlens_custom_tavily_key';
+
+        // 同步自訂 API Key 狀態到按鈕與表單隱藏欄位
+        function syncCustomApiKeyUI() {
+            const saved = (localStorage.getItem(CUSTOM_KEY_STORAGE) || '').trim();
+            const statusText = document.getElementById('apiKeyStatusText');
+            const statusBtn = document.getElementById('apiKeyStatusBtn');
+            if (hiddenApiKey) hiddenApiKey.value = saved;
+            if (saved) {
+                statusText.textContent = '使用自訂 API Key';
+                statusBtn.classList.remove('text-stone-400');
+                statusBtn.classList.add('text-emerald-400', 'border-emerald-900/60');
+            } else {
+                statusText.textContent = '預設金鑰 (點此自訂 API)';
+                statusBtn.classList.remove('text-emerald-400', 'border-emerald-900/60');
+                statusBtn.classList.add('text-stone-400');
+            }
+        }
+
+        function openApiModal() {
+            document.getElementById('apiKeyModalInput').value = localStorage.getItem(CUSTOM_KEY_STORAGE) || '';
+            document.getElementById('apiModal').classList.remove('hidden');
+        }
+
+        function closeApiModal() {
+            document.getElementById('apiModal').classList.add('hidden');
+        }
+
+        function saveCustomApiKey() {
+            const val = document.getElementById('apiKeyModalInput').value.trim();
+            if (val) {
+                localStorage.setItem(CUSTOM_KEY_STORAGE, val);
+            } else {
+                localStorage.removeItem(CUSTOM_KEY_STORAGE);
+            }
+            syncCustomApiKeyUI();
+            closeApiModal();
+        }
+
+        function clearCustomApiKey() {
+            localStorage.removeItem(CUSTOM_KEY_STORAGE);
+            document.getElementById('apiKeyModalInput').value = '';
+            syncCustomApiKeyUI();
+            closeApiModal();
+        }
 
         // 控制清除按鈕顯示
         function updateClearButton() {
@@ -509,6 +599,7 @@
         function quickSearch(keyword) {
             searchInput.value = keyword;
             updateClearButton();
+            syncCustomApiKeyUI();
             showLoading();
             searchForm.submit();
         }
@@ -523,6 +614,7 @@
         if (searchForm) {
             searchForm.addEventListener('submit', function () {
                 if (searchInput.value.trim().length > 0) {
+                    syncCustomApiKeyUI();
                     showLoading();
                 }
             });
@@ -588,7 +680,16 @@
             });
         }
 
-        document.addEventListener('DOMContentLoaded', highlightKeywords);
+        document.addEventListener('DOMContentLoaded', function () {
+            syncCustomApiKeyUI();
+            highlightKeywords();
+            // 載入完成後清理網址列上的 apiKey 參數，保護使用者金鑰不外露
+            if (window.location.search.includes('apiKey=')) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('apiKey');
+                window.history.replaceState({}, '', url.toString());
+            }
+        });
     </script>
 </body>
 </html>

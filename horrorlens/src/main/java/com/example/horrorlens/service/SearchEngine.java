@@ -4,9 +4,6 @@ import com.example.horrorlens.model.KeywordList;
 import com.example.horrorlens.model.WebNode;
 import com.example.horrorlens.model.WebPage;
 import com.example.horrorlens.model.WebTree;
-
-//import main.java.com.example.horrorlens.service.TavilyQuery;
-
 import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Service;
 
@@ -49,9 +46,13 @@ public class SearchEngine {
     }
 
     /**
-     * 執行完整恐怖電影檢索與 WebTree 加權排序
+     * 執行完整恐怖電影檢索與 WebTree 加權排序（支援使用者自訂 API Key）
      */
     public List<WebTree> search(String input) {
+        return search(input, null);
+    }
+
+    public List<WebTree> search(String input, String customApiKey) {
         if (input == null || input.trim().isEmpty()) {
             return new ArrayList<>();
         }
@@ -63,9 +64,9 @@ public class SearchEngine {
 
         // 2. 平行發送中文與英文搜尋請求 (各取前 7 筆)
         CompletableFuture<List<WebPage>> zhFuture =
-            CompletableFuture.supplyAsync(() -> tavilyQuery.query(zhQuery, 7), executor);
+            CompletableFuture.supplyAsync(() -> tavilyQuery.query(zhQuery, 7, customApiKey), executor);
         CompletableFuture<List<WebPage>> enFuture =
-            CompletableFuture.supplyAsync(() -> tavilyQuery.query(enQuery, 7), executor);
+            CompletableFuture.supplyAsync(() -> tavilyQuery.query(enQuery, 7, customApiKey), executor);
 
         List<WebPage> zhPages = zhFuture.join();
         List<WebPage> enPages = enFuture.join();
