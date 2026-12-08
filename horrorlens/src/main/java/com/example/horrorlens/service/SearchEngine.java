@@ -8,12 +8,17 @@ import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 搜尋引擎核心入口 (Façade + Singleton)：
@@ -182,5 +187,106 @@ public class SearchEngine {
 
     public String getExpandedEn(String input) {
         return queryExpander.expandEn(input);
+    }
+
+    /**
+     * Stage 4 核心演算法：Derive relative keywords by top-ranked web sites
+     * 從排名前 5 名的高分 WebTree 網頁（標題權重×3、摘要與內文權重×1）中，
+     * 統計高頻恐怖電影詞彙與片名實體，過濾停用詞與原始查詢詞後，推薦前 N 個延伸關鍵字。
+     */
+    public List<String> deriveRelativeKeywords(List<WebTree> rankedTrees, String rawQuery, int limit) {
+        if (rankedTrees == null || rankedTrees.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        // 1. 建立排除集合（原始查詢詞、通用停用詞、無意義網站雜訊詞）
+        Set<String> excluded = new HashSet<>(Set.of(
+            "電影", "恐怖", "恐怖電影", "驚悚", "推薦", "影評", "劇情", "線上看", "預告",
+            "維基百科", "wikipedia", "imdb", "netflix", "youtube", "movie", "movies",
+            "horror", "film", "films", "review", "reviews", "watch", "online", "best",
+            "top", "full", "free", "trailer", "cast", "plot", "ending", "explained",
+            "the", "and", "for", "with", "from", "that", "this", "are", "was", "have"
+        ));
+        if (rawQuery != null) {
+            for (String token : rawQuery.replaceAll("[《》]", " ").toLowerCase().split("\\s+")) {
+                if (!token.isEmpty()) {
+                    excluded.add(token);
+                }
+            }
+        }
+
+        // 2. 使用 HashMap 統計前 5 名高分網頁的詞彙權重頻率
+        Map<String, Integer> freqMap = new HashMap<>();
+        int topN = Math.min(5, rankedTrees.size());
+
+        // 領域高價值詞彙清單（優先加分）
+        List<String> domainTerms = List.of(
+            "喪屍", "zombie", "邪教", "cult", "民俗", "folklore", "驅魔", "exorcism",
+            "心理恐怖", "psychological", "偽紀錄片", "found footage", "靈異", "supernatural",
+            "詛咒", "curse", "惡魔", "demon", "巫術", "witchcraft", "殺人魔", "slasher",
+            "都市怪談", "urban legend", "薩滿", "shaman", "風水", "血腥", "gore",
+            "溫子仁", "James Wan", "柯孟融", "Ari Aster", "Stephen King", "A24",
+            "厲陰宅", "Conjuring", "咒", "Incantation", "仲夏魘", "Midsommar",
+            "屍速列車", "Train to Busan", "破墓", "Exhuma", "宿怨", "Hereditary",
+            "陰兒房", "Insidious", "鬼店", "Shining", "返校", "Detention", "薩滿", "Medium",
+            "台灣", "韓國", "日本", "泰國", "歐美", "奧斯卡", "金馬獎"
+        );
+
+        Pattern enWordPattern = Pattern.compile("\\b[A-Z][a-zA-Z]{3,14}\\b");
+        Pattern bookTitlePattern = Pattern.compile("《([^》]{1,12})》");
+
+        for (int i = 0; i < topN; i++) {
+            WebPage page = rankedTrees.get(i).getRoot().getPage();
+            String title = page.getTitle() != null ? page.getTitle() : "";
+            String body = (page.getSnippet() != null ? page.getSnippet() : "") + " " +
+                          (page.getContent() != null ? page.getContent() : "");
+
+            // (A) 比對領域高價值詞彙（標題出現 +4 分，內文出現 +1 分）
+            String titleLower = title.toLowerCase();
+            String bodyLower = body.toLowerCase();
+            for (String term : domainTerms) {
+                String tLower = term.toLowerCase();
+                if (excluded.contains(tLower)) continue;
+                int score = 0;
+                if (titleLower.contains(tLower)) score += 4;
+                if (bodyLower.contains(tLower)) score += 1;
+                if (score > 0) {
+                    freqMap.merge(term, score, Integer::sum);
+                }
+            }
+
+            // (B) 自動從高分網頁中萃取書名號《片名》實體（標題 +5 分，內文 +2 分）
+            Matcher titleBookMatcher = bookTitlePattern.matcher(title);
+            while (titleBookMatcher.find()) {
+                String entity = titleBookMatcher.group(1).trim();
+                if (!excluded.contains(entity.toLowerCase())) {
+                    freqMap.merge("《" + entity + "》", 5, Integer::sum);
+                }
+            }
+            Matcher bodyBookMatcher = bookTitlePattern.matcher(body);
+            while (bodyBookMatcher.find()) {
+                String entity = bodyBookMatcher.group(1).trim();
+                if (!excluded.contains(entity.toLowerCase())) {
+                    freqMap.merge("《" + entity + "》", 2, Integer::sum);
+                }
+            }
+
+            // (C) 從標題中萃取大寫專有名詞（導演/片名英文詞，如 Kubrick, Aster, Blumhouse）
+            Matcher enMatcher = enWordPattern.matcher(title);
+            while (enMatcher.find()) {
+                String word = enMatcher.group();
+                if (!excluded.contains(word.toLowerCase())) {
+                    freqMap.merge(word, 2, Integer::sum);
+                }
+            }
+        }
+
+        // 3. 依累計關聯分數由高到低排序，回傳前 limit 個推薦關鍵字
+        return freqMap.entrySet().stream()
+            .filter(e -> e.getValue() >= 2)
+            .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+            .limit(limit)
+            .map(Map.Entry::getKey)
+            .toList();
     }
 }

@@ -33,8 +33,10 @@ public class SearchController {
         if (query != null && !query.trim().isEmpty()) {
             String trimmedQuery = query.trim();
             List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
+            List<String> relativeKeywords = searchEngine.deriveRelativeKeywords(trees, trimmedQuery, 6);
 
             model.addAttribute("trees", trees);
+            model.addAttribute("relativeKeywords", relativeKeywords);
             model.addAttribute("zhQuery", searchEngine.getExpandedZh(trimmedQuery));
             model.addAttribute("enQuery", searchEngine.getExpandedEn(trimmedQuery));
         }
