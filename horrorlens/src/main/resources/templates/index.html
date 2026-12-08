@@ -39,7 +39,7 @@
             font-family: 'Cinzel', 'Noto Serif TC', serif;
         }
 
-        /* 復古檔案室副標字體 (英文等寬打字機感 + 繁體中文宋體) */
+        /* 復古檔案室副標字體 */
         .font-typewriter {
             font-family: 'Courier Prime', 'Noto Serif TC', serif;
         }
@@ -166,6 +166,58 @@
             animation: spinReel 2.2s linear infinite;
         }
 
+        /* 午夜特映 · 懸浮聚光燈海報牆樣式 */
+        .poster-carousel {
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            mask-image: linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%);
+        }
+        .poster-carousel::-webkit-scrollbar {
+            display: none;
+        }
+
+        .poster-slide {
+            transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                        opacity 0.45s ease,
+                        filter 0.45s ease,
+                        box-shadow 0.45s ease,
+                        border-color 0.45s ease;
+            transform: scale(0.91);
+            opacity: 0.45;
+            filter: brightness(0.62) saturate(0.75);
+        }
+
+        /* 聚光燈焦點狀態 (Spotlight) */
+        .poster-slide.is-spotlight {
+            transform: scale(1.04) translateY(-8px);
+            opacity: 1;
+            filter: brightness(1.08) saturate(1.12);
+            border-color: rgba(239, 68, 68, 0.85);
+            box-shadow:
+                0 -16px 40px -10px rgba(254, 240, 138, 0.22),
+                0 22px 45px -10px rgba(185, 28, 28, 0.45),
+                0 0 28px rgba(220, 38, 38, 0.3);
+            z-index: 20;
+        }
+
+        /* 頂部放映機聚光燈錐形光束 */
+        .spotlight-beam {
+            position: absolute;
+            top: -12px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 150%;
+            height: 68%;
+            background: radial-gradient(ellipse at 50% 0%, rgba(254, 243, 199, 0.22) 0%, rgba(239, 68, 68, 0.1) 42%, transparent 75%);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.45s ease;
+        }
+        .poster-slide.is-spotlight .spotlight-beam {
+            opacity: 1;
+        }
+
         /* 自訂捲軸 */
         ::-webkit-scrollbar {
             width: 8px;
@@ -209,12 +261,12 @@
         </div>
     </header>
 
-    <!-- 使用者自訂 API 金鑰設定彈窗（僅存於瀏覽器 localStorage，不留在網址或伺服器） -->
+    <!-- 使用者自訂 Tavily API Key 彈窗 -->
     <div id="apiModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-[#111116] border border-red-900/60 rounded-2xl max-w-md w-full p-6 shadow-2xl shadow-red-950/60">
             <div class="flex items-center justify-between mb-3">
                 <h3 class="font-horror-title text-lg font-bold text-stone-100 flex items-center gap-2">
-                    <i class="fa-solid fa-key text-red-500"></i>
+                    <i class="fa-solid fa-key text-amber-500"></i>
                     <span>自訂 Tavily API Key</span>
                 </h3>
                 <button type="button" onclick="closeApiModal()" class="text-stone-500 hover:text-stone-200 cursor-pointer">
@@ -222,24 +274,24 @@
                 </button>
             </div>
             <p class="text-xs text-stone-400 leading-relaxed mb-4">
-                若您有自己的 <strong class="text-stone-200">Tavily API Key</strong>，可在此輸入使用（僅儲存於您目前瀏覽器的本地端）；若留空則自動使用系統預設片庫金鑰。
+                若您有自己的 <strong class="text-stone-200">Tavily API Key</strong>，可在此輸入（僅儲存於您目前瀏覽器的 <code class="text-red-400">localStorage</code>）。若留空，系統將自動使用預設伺服器金鑰。
             </p>
             <input
                 type="password"
-                id="apiKeyModalInput"
+                id="apiKeyInput"
                 placeholder="tvly-xxxxxxxxxxxxxxxxxxxxxxxx"
                 class="w-full bg-stone-950 border border-stone-800 focus:border-red-600 rounded-lg px-3.5 py-2.5 text-sm text-stone-100 font-reel-mono focus:outline-none mb-4"
             >
             <div class="flex items-center justify-between gap-2">
-                <button type="button" onclick="clearCustomApiKey()" class="text-xs text-stone-500 hover:text-red-400 px-3 py-2 cursor-pointer">
-                    恢復系統預設
+                <button type="button" onclick="clearApiKey()" class="text-xs text-stone-500 hover:text-red-400 px-3 py-2 cursor-pointer">
+                    清除並恢復預設
                 </button>
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="closeApiModal()" class="px-4 py-2 rounded-lg text-xs text-stone-300 bg-stone-900 hover:bg-stone-800 cursor-pointer">
                         取消
                     </button>
-                    <button type="button" onclick="saveCustomApiKey()" class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-red-800 hover:bg-red-700 border border-red-600/40 cursor-pointer">
-                        儲存設定
+                    <button type="button" onclick="saveApiKey()" class="px-4 py-2 rounded-lg text-xs font-medium text-white bg-red-800 hover:bg-red-700 border border-red-600/40 cursor-pointer">
+                        儲存金鑰
                     </button>
                 </div>
             </div>
@@ -277,15 +329,12 @@
             <p th:if="${query == null || query.isEmpty()}" class="font-typewriter max-w-xl mx-auto text-center mt-5 text-lg lg:text-lg text-stone-500 tracking-wider">
                 輸入關鍵字，喚醒<span class="text-red-400 font-medium">內心深處的恐懼......</span>
             </p>
-
-            <br th:if="${query == null || query.isEmpty()}">
         </section>
 
         <!-- 搜尋表單區 -->
         <section class="max-w-3xl mx-auto mb-8">
             <form id="searchForm" action="/" method="get" class="relative">
-                <!-- 隱藏欄位：送出搜尋時自動帶入使用者儲存於瀏覽器的自訂 API Key -->
-                <input type="hidden" id="hiddenApiKey" name="apiKey" value="">
+                <input type="hidden" name="apiKey" id="hiddenApiKey">
                 <div class="horror-search-box rounded-xl flex items-center p-1.5 sm:p-2">
                     <div class="pl-3 sm:pl-4 pr-2 text-red-600/80">
                         <i class="fa-solid fa-magnifying-glass text-base sm:text-lg"></i>
@@ -402,7 +451,7 @@
                 <!-- 網頁標題連結 -->
                 <h2 class="text-lg sm:text-xl font-bold text-stone-100 hover:text-red-400 transition-colors mb-2 leading-snug">
                     <a th:href="${tree.root.page.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2">
-                        <span class="highlightable" th:text="${tree.root.page.title}">電影標題範例</span>
+                        <span th:text="${tree.root.page.title}">電影標題範例</span>
                         <i class="fa-solid fa-arrow-up-right-from-square text-xs text-stone-500"></i>
                     </a>
                 </h2>
@@ -438,7 +487,7 @@
                     <div th:each="child : ${tree.root.children}" class="p-3 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
                         <div class="flex items-center justify-between gap-2 mb-1">
                             <a th:href="${child.page.url}" target="_blank" rel="noopener noreferrer"
-                               class="highlightable font-medium text-stone-200 hover:text-red-400 truncate"
+                               class="font-medium text-stone-200 hover:text-red-400 truncate"
                                th:text="${child.page.title}">延伸閱讀標題</a>
                             <span class="font-reel-mono text-amber-400/90 shrink-0"
                                   th:text="'關聯度 +' + ${#numbers.formatDecimal(child.page.score * 0.5, 1, 1)}">
@@ -451,7 +500,7 @@
             </article>
         </section>
 
-        <!-- 情況 B：兼容舊版 Controller 的 results (Map<String, String>) -->
+        <!-- 情況 B：兼容舊版 Controller 的 results -->
         <section th:if="${(trees == null || trees.isEmpty()) && results != null && !results.isEmpty()}" class="space-y-4">
             <article th:each="entry, iterStat : ${results}" class="reel-card rounded-xl p-5">
                 <div class="font-reel-mono text-xs text-red-400 mb-1" th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</div>
@@ -470,6 +519,187 @@
             <p class="text-sm text-stone-400 mb-4">
                 沒有找到與「<span class="text-red-400" th:text="${query}"></span>」高度關聯的恐怖電影網頁，建議嘗試上方熱門片卷或輸入英文片名。
             </p>
+        </section>
+
+        <!-- 午夜特映 · 35mm 懸浮光束海報牆（置於三大特色上方，未搜尋時顯示） -->
+        <section th:if="${query == null || query.isEmpty()}" class="mt-14 relative select-none">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-6 border-b border-stone-900 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-2 h-2 rounded-full bg-red-600 animate-pulse"></span>
+                    <h2 class="font-horror-title text-lg sm:text-xl font-bold text-stone-200 tracking-wider">
+                        午夜特映 · 驚聲尖叫
+                    </h2>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span class="font-reel-mono text-[11px] text-stone-500 hidden sm:inline">滑動片單 · SPOTLIGHT FOCUS</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" onclick="shiftPosterCarousel(-1)" aria-label="上一部片卷"
+                                class="w-8 h-8 rounded-full bg-stone-900/90 hover:bg-red-950 border border-stone-800 hover:border-red-700 text-stone-400 hover:text-red-200 flex items-center justify-center transition-colors cursor-pointer">
+                            <i class="fa-solid fa-chevron-left text-xs"></i>
+                        </button>
+                        <button type="button" onclick="shiftPosterCarousel(1)" aria-label="下一部片卷"
+                                class="w-8 h-8 rounded-full bg-stone-900/90 hover:bg-red-950 border border-stone-800 hover:border-red-700 text-stone-400 hover:text-red-200 flex items-center justify-center transition-colors cursor-pointer">
+                            <i class="fa-solid fa-chevron-right text-xs"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 左右滑動海報牆軌道 -->
+            <div class="relative">
+                <div id="posterCarousel"
+                     class="poster-carousel flex items-center gap-5 sm:gap-7 overflow-x-auto py-8 px-12 sm:px-28 snap-x snap-mandatory scroll-smooth cursor-ew-resize">
+
+                    <!-- 海報 1：《咒》 -->
+                    <a href="https://www.netflix.com/tw/title/81599888" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="0"
+                       class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1d0a0a] via-[#0e0a0c] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 001</span>
+                            <span class="px-2 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-900/50">2022 · 台灣</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-red-800/60 flex items-center justify-center mb-3 bg-red-950/25 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-eye text-2xl text-red-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.25em] text-red-500/85 uppercase">INCANTATION</span>
+                            <h3 class="font-horror-title text-2xl sm:text-3xl font-black text-stone-100 mt-1 tracking-widest">咒</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">火佛修一，心薩嘸哞。台灣邪教民俗偽紀錄片巔峰。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-play text-[9px] mr-1.5 text-red-500"></i>NETFLIX</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                    <!-- 海報 2：《厲陰宅》 -->
+                    <a href="https://www.netflix.com/tw/title/70251894?source=35&fromWatch=true" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="1"
+                       class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1a110b] via-[#0c0b0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 002</span>
+                            <span class="px-2 py-0.5 rounded bg-amber-950/70 text-amber-400 border border-amber-900/40">2013 · 美國</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-amber-800/50 flex items-center justify-center mb-3 bg-amber-950/15 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-cross text-2xl text-amber-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.2em] text-amber-500/85 uppercase">THE CONJURING</span>
+                            <h3 class="font-horror-title text-xl sm:text-2xl font-black text-stone-100 mt-1 tracking-wider">厲陰宅</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">根據真實事件改編，一個新英格蘭家族在農莊中遭遇靈異現象。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-play text-[9px] mr-1.5 text-red-500"></i>NETFLIX</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                    <!-- 海報 3：《仲夏魘》（預設居中聚光燈片單） -->
+                    <a href="https://hamivideo.hinet.net/product/95437.do?cs=2" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="2"
+                       class="poster-slide is-spotlight snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1a160a] via-[#0d0c0a] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 003</span>
+                            <span class="px-2 py-0.5 rounded bg-yellow-950/70 text-yellow-400 border border-yellow-900/40">2019 · 瑞典</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-yellow-700/50 flex items-center justify-center mb-3 bg-yellow-950/15 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-sun text-2xl text-yellow-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.2em] text-yellow-500/85 uppercase">MIDSOMMAR</span>
+                            <h3 class="font-horror-title text-xl sm:text-2xl font-black text-stone-100 mt-1 tracking-wider">仲夏魘</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">永晝陽光下的北歐異教祭典，白晝比黑夜更令人窒息。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-film text-[9px] mr-1.5 text-red-500"></i>HamiVideo</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                    <!-- 海報 4：《屍速列車》 -->
+                    <a href="https://www.myvideo.net.tw/details/0/316326" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="3"
+                       class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#170a10] via-[#0c0b0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 004</span>
+                            <span class="px-2 py-0.5 rounded bg-red-950/70 text-red-400 border border-red-900/40">2016 · 韓國</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-red-800/50 flex items-center justify-center mb-3 bg-red-950/15 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-train-subway text-2xl text-red-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.2em] text-red-400/85 uppercase">TRAIN TO BUSAN</span>
+                            <h3 class="font-horror-title text-xl sm:text-2xl font-black text-stone-100 mt-1 tracking-wider">屍速列車</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">失控病毒席捲高速列車，人性與活屍的極限生存戰。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-play text-[9px] mr-1.5 text-red-500"></i>MYVIDEO</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                    <!-- 海報 5：《破墓》 -->
+                    <a href="https://hamivideo.hinet.net/product/326952.do?cs=2" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="4"
+                       class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#0b1514] via-[#0b0c0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 005</span>
+                            <span class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-400 border border-emerald-900/40">2024 · 韓國</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-emerald-800/50 flex items-center justify-center mb-3 bg-emerald-950/15 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-skull text-2xl text-emerald-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.2em] text-emerald-400/85 uppercase">EXHUMA</span>
+                            <h3 class="font-horror-title text-xl sm:text-2xl font-black text-stone-100 mt-1 tracking-wider">破墓</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">薩滿巫術、東方風水陰宅禁忌與埋藏地底的歷史惡靈。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-film text-[9px] mr-1.5 text-emerald-500"></i>HamiVideo</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                    <!-- 海報 6：《鬼店》 -->
+                    <a href="https://www.netflix.com/tw/title/959008" target="_blank" rel="noopener noreferrer"
+                       data-poster-index="5"
+                       class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1b0b0b] via-[#0e0b0d] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
+                        <div class="spotlight-beam"></div>
+                        <div class="relative z-10 flex items-center justify-between font-reel-mono text-[10px] text-stone-500">
+                            <span>MOVIE // 006</span>
+                            <span class="px-2 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-900/50">1980 · 經典</span>
+                        </div>
+                        <div class="relative z-10 my-auto flex flex-col items-center text-center">
+                            <div class="w-16 h-16 rounded-full border border-red-800/60 flex items-center justify-center mb-3 bg-red-950/20 group-hover:scale-110 transition-transform">
+                                <i class="fa-solid fa-door-closed text-2xl text-red-500"></i>
+                            </div>
+                            <span class="font-reel-mono text-[10px] tracking-[0.2em] text-red-400/85 uppercase">THE SHINING</span>
+                            <h3 class="font-horror-title text-xl sm:text-2xl font-black text-stone-100 mt-1 tracking-wider">鬼店</h3>
+                            <p class="font-typewriter text-[11px] text-stone-400 mt-2.5 line-clamp-2">史蒂芬金經典改編，大雪封山全景飯店的無盡瘋狂。</p>
+                        </div>
+                        <div class="relative z-10 pt-2.5 border-t border-stone-800/80 flex items-center justify-between text-[11px] font-reel-mono text-stone-400">
+                            <span><i class="fa-solid fa-film text-[9px] mr-1.5 text-red-500"></i>NETFLIX</span>
+                            <i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i>
+                        </div>
+                    </a>
+
+                </div>
+
+                <!-- 底部膠卷聚光燈指示點 -->
+                <div id="posterDots" class="flex items-center justify-center gap-2 mt-1">
+                    <button type="button" onclick="focusPosterByIndex(0)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 1"></button>
+                    <button type="button" onclick="focusPosterByIndex(1)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 2"></button>
+                    <button type="button" onclick="focusPosterByIndex(2)" class="w-6 h-1.5 rounded-full bg-red-600 transition-all cursor-pointer" aria-label="切換至海報 3"></button>
+                    <button type="button" onclick="focusPosterByIndex(3)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 4"></button>
+                    <button type="button" onclick="focusPosterByIndex(4)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 5"></button>
+                    <button type="button" onclick="focusPosterByIndex(5)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 6"></button>
+                </div>
+            </div>
         </section>
 
         <!-- 首頁特色說明卡片（僅在未搜尋時顯示） -->
@@ -526,28 +756,33 @@
         const clearBtn = document.getElementById('clearBtn');
         const searchForm = document.getElementById('searchForm');
         const loadingOverlay = document.getElementById('loadingOverlay');
-        const hiddenApiKey = document.getElementById('hiddenApiKey');
-        const CUSTOM_KEY_STORAGE = 'horrorlens_custom_tavily_key';
+        const STORAGE_KEY = 'horrorlens_custom_tavily_key';
 
-        // 同步自訂 API Key 狀態到按鈕與表單隱藏欄位
-        function syncCustomApiKeyUI() {
-            const saved = (localStorage.getItem(CUSTOM_KEY_STORAGE) || '').trim();
+        // 更新右上角自訂金鑰狀態顯示
+        function refreshApiKeyStatus() {
+            const savedKey = localStorage.getItem(STORAGE_KEY) || '';
             const statusText = document.getElementById('apiKeyStatusText');
             const statusBtn = document.getElementById('apiKeyStatusBtn');
-            if (hiddenApiKey) hiddenApiKey.value = saved;
-            if (saved) {
-                statusText.textContent = '使用自訂 API Key';
-                statusBtn.classList.remove('text-stone-400');
-                statusBtn.classList.add('text-emerald-400', 'border-emerald-900/60');
-            } else {
-                statusText.textContent = '預設金鑰 (點此自訂 API)';
-                statusBtn.classList.remove('text-emerald-400', 'border-emerald-900/60');
-                statusBtn.classList.add('text-stone-400');
+            const hiddenInput = document.getElementById('hiddenApiKey');
+
+            if (hiddenInput) {
+                hiddenInput.value = savedKey;
+            }
+            if (statusText && statusBtn) {
+                if (savedKey.trim().length > 0) {
+                    statusText.textContent = '已套用自訂 API Key';
+                    statusBtn.classList.remove('text-stone-400');
+                    statusBtn.classList.add('text-amber-400', 'border-amber-900/60');
+                } else {
+                    statusText.textContent = '預設金鑰 (點此自訂 API)';
+                    statusBtn.classList.remove('text-amber-400', 'border-amber-900/60');
+                    statusBtn.classList.add('text-stone-400');
+                }
             }
         }
 
         function openApiModal() {
-            document.getElementById('apiKeyModalInput').value = localStorage.getItem(CUSTOM_KEY_STORAGE) || '';
+            document.getElementById('apiKeyInput').value = localStorage.getItem(STORAGE_KEY) || '';
             document.getElementById('apiModal').classList.remove('hidden');
         }
 
@@ -555,21 +790,21 @@
             document.getElementById('apiModal').classList.add('hidden');
         }
 
-        function saveCustomApiKey() {
-            const val = document.getElementById('apiKeyModalInput').value.trim();
+        function saveApiKey() {
+            const val = document.getElementById('apiKeyInput').value.trim();
             if (val) {
-                localStorage.setItem(CUSTOM_KEY_STORAGE, val);
+                localStorage.setItem(STORAGE_KEY, val);
             } else {
-                localStorage.removeItem(CUSTOM_KEY_STORAGE);
+                localStorage.removeItem(STORAGE_KEY);
             }
-            syncCustomApiKeyUI();
+            refreshApiKeyStatus();
             closeApiModal();
         }
 
-        function clearCustomApiKey() {
-            localStorage.removeItem(CUSTOM_KEY_STORAGE);
-            document.getElementById('apiKeyModalInput').value = '';
-            syncCustomApiKeyUI();
+        function clearApiKey() {
+            localStorage.removeItem(STORAGE_KEY);
+            document.getElementById('apiKeyInput').value = '';
+            refreshApiKeyStatus();
             closeApiModal();
         }
 
@@ -599,12 +834,12 @@
         function quickSearch(keyword) {
             searchInput.value = keyword;
             updateClearButton();
-            syncCustomApiKeyUI();
+            refreshApiKeyStatus();
             showLoading();
             searchForm.submit();
         }
 
-        // 送出表單時顯示膠卷轉動動畫
+        // 送出表單時顯示膠卷轉動動畫並帶入自訂金鑰
         function showLoading() {
             if (loadingOverlay) {
                 loadingOverlay.classList.remove('hidden');
@@ -614,7 +849,7 @@
         if (searchForm) {
             searchForm.addEventListener('submit', function () {
                 if (searchInput.value.trim().length > 0) {
-                    syncCustomApiKeyUI();
+                    refreshApiKeyStatus();
                     showLoading();
                 }
             });
@@ -633,7 +868,6 @@
             const rawQuery = searchInput ? searchInput.value.trim() : '';
             if (!rawQuery) return;
 
-            // 排除無意義的英文冠詞與介系詞（避免 the、out 等亂標）
             const stopWords = new Set([
                 'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with',
                 'and', 'or', 'but', 'is', 'are', 'was', 'were', 'be', 'out', 'it', 'its', 'that'
@@ -646,7 +880,6 @@
                 }
             });
 
-            // 取得跨語系擴充片庫中的核心詞彙（排除通用後綴與英文停用詞）
             document.querySelectorAll('section span').forEach(span => {
                 const txt = span.textContent.trim();
                 if (txt.includes('horror movie') || txt.includes('恐怖電影')) {
@@ -660,11 +893,9 @@
                 }
             });
 
-            // 依字詞長度由長到短排序，避免短詞先切斷長片名
             const tokens = Array.from(tokenSet).sort((a, b) => b.length - a.length);
             if (tokens.length === 0) return;
 
-            // 純英數字詞加上 \b 單字邊界，避免切斷 mother / throughout 等單字；中文則直接比對
             const patterns = tokens.map(t => {
                 const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 return /^[a-zA-Z0-9]+$/.test(t) ? `\\b${esc}\\b` : esc;
@@ -680,16 +911,159 @@
             });
         }
 
-        document.addEventListener('DOMContentLoaded', function () {
-            syncCustomApiKeyUI();
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshApiKeyStatus();
             highlightKeywords();
-            // 載入完成後清理網址列上的 apiKey 參數，保護使用者金鑰不外露
+
+            // 載入完成後若網址列帶有 apiKey 參數，自動清理網址列保持視覺整潔
             if (window.location.search.includes('apiKey=')) {
                 const url = new URL(window.location.href);
                 url.searchParams.delete('apiKey');
                 window.history.replaceState({}, '', url.toString());
             }
+
+            initSpotlightCarousel();
         });
+
+        // ==================== 午夜特映 · 懸浮光束海報牆控制 ====================
+        let activePosterIdx = 2;
+
+        function setSpotlightIndex(targetIdx) {
+            const carousel = document.getElementById('posterCarousel');
+            if (!carousel) return;
+            const slides = carousel.querySelectorAll('.poster-slide');
+            const dots = document.querySelectorAll('#posterDots button');
+            if (targetIdx < 0 || targetIdx >= slides.length) return;
+
+            activePosterIdx = targetIdx;
+            slides.forEach((slide, idx) => {
+                slide.classList.toggle('is-spotlight', idx === activePosterIdx);
+            });
+            dots.forEach((dot, idx) => {
+                if (idx === activePosterIdx) {
+                    dot.classList.remove('w-2.5', 'bg-stone-700');
+                    dot.classList.add('w-6', 'bg-red-600');
+                } else {
+                    dot.classList.remove('w-6', 'bg-red-600');
+                    dot.classList.add('w-2.5', 'bg-stone-700');
+                }
+            });
+        }
+
+        function focusPosterByIndex(targetIdx) {
+            const carousel = document.getElementById('posterCarousel');
+            if (!carousel) return;
+            const slides = carousel.querySelectorAll('.poster-slide');
+            if (targetIdx < 0 || targetIdx >= slides.length) return;
+
+            const targetSlide = slides[targetIdx];
+            const scrollLeft = targetSlide.offsetLeft - (carousel.clientWidth / 2) + (targetSlide.offsetWidth / 2);
+            carousel.scrollTo({ left: scrollLeft, behavior: 'smooth' });
+            setSpotlightIndex(targetIdx);
+        }
+
+        function shiftPosterCarousel(direction) {
+            const carousel = document.getElementById('posterCarousel');
+            if (!carousel) return;
+            const total = carousel.querySelectorAll('.poster-slide').length;
+            const nextIdx = (activePosterIdx + direction + total) % total;
+            focusPosterByIndex(nextIdx);
+        }
+
+        function initSpotlightCarousel() {
+            const carousel = document.getElementById('posterCarousel');
+            if (!carousel) return;
+            const slides = Array.from(carousel.querySelectorAll('.poster-slide'));
+
+            // 1. 滑動時自動計算最靠近畫面中央的海報並點亮 Spotlight
+            let scrollTicking = false;
+            carousel.addEventListener('scroll', () => {
+                if (!scrollTicking) {
+                    window.requestAnimationFrame(() => {
+                        const center = carousel.scrollLeft + (carousel.clientWidth / 2);
+                        let closestIdx = 0;
+                        let minDistance = Infinity;
+
+                        slides.forEach((slide, idx) => {
+                            const slideCenter = slide.offsetLeft + (slide.offsetWidth / 2);
+                            const dist = Math.abs(center - slideCenter);
+                            if (dist < minDistance) {
+                                minDistance = dist;
+                                closestIdx = idx;
+                            }
+                        });
+
+                        setSpotlightIndex(closestIdx);
+                        scrollTicking = false;
+                    });
+                    scrollTicking = true;
+                }
+            });
+
+            // 2. 滑鼠在海報牆區域內移動時，直接平滑跟隨游標左右滑動（免按住拖曳）
+            let targetScrollLeft = carousel.scrollLeft;
+            let isHoveringCarousel = false;
+            let hoverRafId = null;
+
+            function smoothHoverPan() {
+                if (isHoveringCarousel) {
+                    const diff = targetScrollLeft - carousel.scrollLeft;
+                    if (Math.abs(diff) > 0.5) {
+                        carousel.scrollLeft += diff * 0.14;
+                    }
+                    hoverRafId = window.requestAnimationFrame(smoothHoverPan);
+                } else {
+                    hoverRafId = null;
+                }
+            }
+
+            carousel.addEventListener('mouseenter', () => {
+                isHoveringCarousel = true;
+                targetScrollLeft = carousel.scrollLeft;
+                carousel.style.scrollBehavior = 'auto';
+                if (!hoverRafId) {
+                    hoverRafId = window.requestAnimationFrame(smoothHoverPan);
+                }
+            });
+
+            carousel.addEventListener('mouseleave', () => {
+                isHoveringCarousel = false;
+                carousel.style.scrollBehavior = 'smooth';
+            });
+
+            carousel.addEventListener('mousemove', (e) => {
+                const rect = carousel.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - rect.width * 0.12) / (rect.width * 0.76)));
+                const maxScroll = carousel.scrollWidth - carousel.clientWidth;
+                targetScrollLeft = ratio * maxScroll;
+            });
+
+            // 滑鼠直接指到哪張海報，聚光燈就立刻跟隨照亮哪一張
+            slides.forEach((slide, idx) => {
+                slide.addEventListener('mouseenter', () => {
+                    setSpotlightIndex(idx);
+                });
+            });
+
+            // 3. 支援滑鼠滾輪在海報牆上直接橫向捲動
+            carousel.addEventListener('wheel', (e) => {
+                if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                    e.preventDefault();
+                    carousel.scrollLeft += e.deltaY * 1.1;
+                    targetScrollLeft = carousel.scrollLeft;
+                }
+            }, { passive: false });
+
+            // 4. 初始化定位在中間片單（第 3 張，索引 2），讓一開始左右兩側都有海報環繞
+            const initialIdx = Math.floor((slides.length - 1) / 2);
+            const initialSlide = slides[initialIdx];
+            if (initialSlide) {
+                carousel.style.scrollBehavior = 'auto';
+                carousel.scrollLeft = initialSlide.offsetLeft - (carousel.clientWidth / 2) + (initialSlide.offsetWidth / 2);
+                carousel.style.scrollBehavior = 'smooth';
+            }
+            setSpotlightIndex(initialIdx);
+        }
     </script>
 </body>
 </html>
