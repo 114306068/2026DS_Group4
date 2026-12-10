@@ -61,6 +61,36 @@ public class WebTree {
         return root.getNodeScore();
     }
 
+    // ===== AI 重新排序結果（未啟用 AI 時皆為 null） =====
+    private Integer aiScore;
+    private String aiReason;
+    private Double blendedScore;
+
+    /** 規則計分 (TreeScore)，與 getScore() 相同，供 AI 混合排序時明確取用 */
+    public double getRuleScore() {
+        return root.getNodeScore();
+    }
+
+    public void setAiResult(Integer aiScore, String aiReason, double blendedScore) {
+        this.aiScore = aiScore;
+        this.aiReason = aiReason;
+        this.blendedScore = blendedScore;
+    }
+
+    /** AI 相關度 0–10；未評分時為 null */
+    public Integer getAiScore() {
+        return aiScore;
+    }
+
+    public String getAiReason() {
+        return aiReason;
+    }
+
+    /** 混合排序分數 0–1；未經 AI 排序時退回規則分數 */
+    public double getBlendedScore() {
+        return blendedScore != null ? blendedScore : getRuleScore();
+    }
+
     public WebNode getRoot() {
         return root;
     }
