@@ -76,6 +76,17 @@ public class HTMLHandler {
         if (doc == null) return new ArrayList<>();
 
         String baseHost = extractHost(baseUrl);
+        // 根網頁的正規化鍵（同時考慮原始網址與重新導向後的最終網址），避免子網頁與主網頁重複
+        Set<String> selfKeys = new java.util.HashSet<>();
+        selfKeys.add(normalizeUrl(baseUrl));
+        if (doc.location() != null && !doc.location().isEmpty()) {
+            selfKeys.add(normalizeUrl(doc.location()));
+        }
+        Element canonical = doc.selectFirst("link[rel=canonical]");
+        if (canonical != null && !canonical.absUrl("href").isEmpty()) {
+            selfKeys.add(normalizeUrl(canonical.absUrl("href")));
+        }
+        Set<String> seenKeys = new java.util.HashSet<>();
         Elements anchors = doc.select("a[href]");
 
         for (Element a : anchors) {
@@ -86,7 +97,9 @@ public class HTMLHandler {
             if (hashIdx != -1) {
                 absUrl = absUrl.substring(0, hashIdx);
             }
-            if (absUrl.equals(baseUrl) || isNoiseUrl(absUrl)) continue;
+            String key = normalizeUrl(absUrl);
+            if (selfKeys.contains(key) || isNoiseUrl(absUrl)) continue;
+            if (!seenKeys.add(key)) continue;
 
             // 優先收錄同網站的相關文章連結，或知名影評/維基百科連結
             String linkHost = extractHost(absUrl);
@@ -99,6 +112,29 @@ public class HTMLHandler {
             }
         }
         return new ArrayList<>(links);
+    }
+
+    /**
+     * 將網址正規化為比對用的鍵：去除錨點 (#、#:~:text=)、協定、www./m. 前綴、結尾斜線，
+     * 並解碼 %XX，使「同一頁的不同寫法」能被判定為相同。
+     */
+    public String normalizeUrl(String url) {
+        if (url == null) return "";
+        String u = url.trim();
+        int hashIdx = u.indexOf('#');
+        if (hashIdx != -1) u = u.substring(0, hashIdx);
+        try {
+            u = java.net.URLDecoder.decode(u.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+        u = u.replaceFirst("(?i)^https?://", "");
+        u = u.replaceFirst("(?i)^www\\.", "");
+        u = u.replaceFirst("(?i)^([a-z]{2,3})\\.m\\.wikipedia\\.org", "$1.wikipedia.org");
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        int slash = u.indexOf('/');
+        String host = slash == -1 ? u : u.substring(0, slash);
+        String rest = slash == -1 ? "" : u.substring(slash);
+        return host.toLowerCase() + rest;
     }
 
     private String extractHost(String url) {

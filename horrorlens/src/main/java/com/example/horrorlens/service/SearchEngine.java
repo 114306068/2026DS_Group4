@@ -111,10 +111,10 @@ public class SearchEngine {
         // 交錯合併中英文結果，兼顧華語影評與國際資料庫
         for (int i = 0; i < maxLen; i++) {
             if (i < zh.size()) {
-                uniqueMap.putIfAbsent(zh.get(i).getUrl(), zh.get(i));
+                uniqueMap.putIfAbsent(htmlHandler.normalizeUrl(zh.get(i).getUrl()), zh.get(i));
             }
             if (i < en.size()) {
-                uniqueMap.putIfAbsent(en.get(i).getUrl(), en.get(i));
+                uniqueMap.putIfAbsent(htmlHandler.normalizeUrl(en.get(i).getUrl()), en.get(i));
             }
         }
         return new ArrayList<>(uniqueMap.values());
@@ -157,7 +157,14 @@ public class SearchEngine {
 
                 Document subDoc = htmlHandler.fetch(subUrl);
                 if (subDoc != null) {
+                    // 重新導向後若落回主網頁（或標題完全相同），視為同一頁而略過
+                    if (htmlHandler.normalizeUrl(subDoc.location()).equals(htmlHandler.normalizeUrl(rootPage.getUrl()))) {
+                        continue;
+                    }
                     String subTitle = htmlHandler.getTitle(subDoc);
+                    if (!subTitle.isEmpty() && subTitle.equalsIgnoreCase(rootPage.getTitle().trim())) {
+                        continue;
+                    }
                     if (subTitle.isEmpty()) subTitle = subUrl;
                     String subSnippet = htmlHandler.getMetaDescription(subDoc);
                     WebPage subPage = new WebPage(subUrl, subTitle, subSnippet);
