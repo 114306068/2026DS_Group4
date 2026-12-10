@@ -32,6 +32,7 @@ public class SearchEngine {
     private final TavilyQuery tavilyQuery;
     private final HTMLHandler htmlHandler;
     private final Ranker ranker;
+    private final AiReranker aiReranker;
 
     // 使用執行緒池加速多網頁與子節點爬取，大幅縮短使用者等待時間
     private final ExecutorService executor = Executors.newFixedThreadPool(8);
@@ -41,8 +42,10 @@ public class SearchEngine {
         QueryExpander queryExpander,
         TavilyQuery tavilyQuery,
         HTMLHandler htmlHandler,
-        Ranker ranker
+        Ranker ranker,
+        AiReranker aiReranker
     ) {
+        this.aiReranker = aiReranker;
         this.keywordList = keywordList;
         this.queryExpander = queryExpander;
         this.tavilyQuery = tavilyQuery;
@@ -99,7 +102,10 @@ public class SearchEngine {
         }
 
         // 5. 透過 Ranker (PriorityQueue) 依 TreeScore 由高到低排序
-        return ranker.rank(trees);
+        List<WebTree> ranked = ranker.rank(trees);
+
+        // 6. AI 重新排序：Claude 評估語意相關度，與規則分數混合（未設定金鑰或失敗時維持原排序）
+        return aiReranker.rerank(input, ranked);
     }
 
     /**

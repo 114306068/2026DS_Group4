@@ -50,6 +50,7 @@ public class SearchController {
             List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, trimmedQuery, 8);
 
             model.addAttribute("trees", trees);
+            model.addAttribute("aiReranked", trees.stream().anyMatch(t -> t.getAiScore() != null));
             model.addAttribute("relativeKeywords", relativeKeywords);
             model.addAttribute("zhQuery", searchEngine.getExpandedZh(trimmedQuery));
             model.addAttribute("enQuery", searchEngine.getExpandedEn(trimmedQuery));

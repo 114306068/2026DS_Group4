@@ -60,6 +60,12 @@
        		<artifactId>jsoup</artifactId>
        		<version>1.18.3</version>
    		</dependency>
+		<!-- Anthropic Claude API：AI 重新排序搜尋結果 -->
+		<dependency>
+			<groupId>com.anthropic</groupId>
+			<artifactId>anthropic-java</artifactId>
+			<version>3.16.0</version>
+		</dependency>
 	</dependencies>
 
 	<build>

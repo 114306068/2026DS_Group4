@@ -436,7 +436,7 @@
         <!-- 情況 A：已接上後端 WebTree 結果 (trees) -->
         <section th:if="${trees != null && !trees.isEmpty()}" class="space-y-5">
             <div class="flex items-center justify-between text-xs font-reel-mono text-stone-400 px-1">
-                <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數排序）</span>
+                <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（<span th:text="${aiReranked} ? '依 AI 相關度 × 恐怖指數混合排序' : '依恐怖指數排序'">依恐怖指數排序</span>）</span>
             </div>
 
             <!-- 逐筆渲染 WebTree 卡片 -->
@@ -449,11 +449,20 @@
                         <span class="truncate max-w-[220px] sm:max-w-md text-stone-400" th:text="${tree.root.page.url}">https://example.com</span>
                     </div>
 
+                    <div class="flex items-center gap-2">
+                    <!-- AI 相關度徽章（有 AI 評分時才顯示） -->
+                    <div th:if="${tree.aiScore != null}" class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-amber-900/50 shadow-inner"
+                         title="由 Claude 依查詢語意評估的相關程度 (0–10)">
+                        <span class="font-reel-mono text-[11px] text-stone-400 uppercase"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-amber-500/80"></i>AI 相關度</span>
+                        <span class="font-reel-mono text-base sm:text-lg font-bold text-amber-400"
+                              th:text="${tree.aiScore} + '/10'">9/10</span>
+                    </div>
                     <!-- TreeScore 總分徽章 -->
                     <div class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-red-900/50 shadow-inner">
                         <span class="font-reel-mono text-[11px] text-stone-400 uppercase">恐怖指數</span>
                         <span class="font-reel-mono text-base sm:text-lg font-bold text-red-500"
                               th:text="${#numbers.formatDecimal(tree.score, 1, 1)}">88.5</span>
+                    </div>
                     </div>
                 </div>
 
@@ -464,6 +473,12 @@
                         <i class="fa-solid fa-arrow-up-right-from-square text-xs text-stone-500"></i>
                     </a>
                 </h2>
+
+                <!-- AI 評語 -->
+                <p th:if="${tree.aiReason != null && !tree.aiReason.isEmpty()}" class="text-xs text-amber-300/90 mb-2 flex items-start gap-1.5">
+                    <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-amber-500/80"></i>
+                    <span th:text="${tree.aiReason}">這篇是《屍速列車》的完整劇情解析</span>
+                </p>
 
                 <!-- 網頁摘要 -->
                 <p class="highlightable text-sm text-stone-300/90 leading-relaxed mb-4 line-clamp-3" th:text="${tree.root.page.snippet}">
