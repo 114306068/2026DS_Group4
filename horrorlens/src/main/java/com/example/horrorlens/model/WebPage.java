@@ -1,6 +1,10 @@
 package com.example.horrorlens.model;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 存放單一網頁的網址、標題、摘要、內文與加權分數
@@ -21,8 +25,29 @@ public class WebPage {
         this.score = 0.0;
     }
 
+    // 英文關鍵字的正規表示式快取（多執行緒同時計分，使用 ConcurrentHashMap）
+    private static final Map<String, Pattern> WORD_PATTERNS = new ConcurrentHashMap<>();
+    private static final Pattern HAS_LATIN = Pattern.compile("[A-Za-z0-9]");
+
     /**
-     * 計算子字串在目標文字中出現的次數（不分大小寫）
+     * 為英文關鍵字建立「完整單字」比對樣式：
+     * 前後不可緊鄰英數字（避免 have→av、difficult→cult、category→gore、filmography→film），
+     * 允許結尾接複數 s / es（zombies、films、demons 仍算命中）。
+     * 中文字不是英數字，因此「AV女優」這類中英夾雜仍可正確比對。
+     */
+    private static Pattern wordPattern(String wordLower) {
+        return WORD_PATTERNS.computeIfAbsent(wordLower, w -> {
+            String body = Pattern.quote(w);
+            boolean endsWithLetter = Character.isLetter(w.charAt(w.length() - 1));
+            String suffix = endsWithLetter ? "(?:e?s)?" : "";
+            return Pattern.compile("(?<![a-z0-9])" + body + suffix + "(?![a-z0-9])");
+        });
+    }
+
+    /**
+     * 計算關鍵字在目標文字中出現的次數（不分大小寫）：
+     * - 含英數字的關鍵字：以完整單字比對
+     * - 純中文關鍵字：以子字串比對（中文沒有空白斷詞）
      */
     public int countKeyword(String targetText, String word) {
         if (targetText == null || word == null || word.isEmpty()) {
@@ -31,6 +56,13 @@ public class WebPage {
         String textLower = targetText.toLowerCase();
         String wordLower = word.toLowerCase();
         int count = 0;
+        if (HAS_LATIN.matcher(wordLower).find()) {
+            Matcher m = wordPattern(wordLower).matcher(textLower);
+            while (m.find()) {
+                count++;
+            }
+            return count;
+        }
         int idx = 0;
         while ((idx = textLower.indexOf(wordLower, idx)) != -1) {
             count++;
