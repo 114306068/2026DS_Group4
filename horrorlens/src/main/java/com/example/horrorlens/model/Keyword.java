@@ -8,7 +8,8 @@ public class Keyword {
 
     public enum Category {
         FILM,     // 電影相關詞彙 (FilmList)
-        HORROR,   // 恐怖類型、地區、片名、人物詞彙 (HorrorList)
+        HORROR,   // 恐怖類型、地區詞彙 (HorrorList)
+        ENTITY,   // 經典片名與人物：與查詢相關時全額計分，無關時僅作弱恐怖背景訊號
         NEGATIVE  // 負向過濾詞彙 (如：線上看、賭博、廣告)
     }
 

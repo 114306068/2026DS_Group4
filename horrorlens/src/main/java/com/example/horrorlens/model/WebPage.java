@@ -1,6 +1,10 @@
 package com.example.horrorlens.model;
 
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 存放單一網頁的網址、標題、摘要、內文與加權分數
@@ -21,8 +25,32 @@ public class WebPage {
         this.score = 0.0;
     }
 
+    // 英文關鍵字的正規表示式快取（多執行緒同時計分，使用 ConcurrentHashMap）
+    private static final Map<String, Pattern> WORD_PATTERNS = new ConcurrentHashMap<>();
+    private static final Pattern HAS_LATIN = Pattern.compile("[A-Za-z0-9]");
+    // 判斷片名相關性時忽略的英文虛詞（避免查詢 "The Shining" 讓所有 "the ..." 片名都被視為相關）
+    private static final java.util.Set<String> QUERY_STOPWORDS =
+        java.util.Set.of("the", "and", "for", "with", "from", "movie", "film", "horror");
+
     /**
-     * 計算子字串在目標文字中出現的次數（不分大小寫）
+     * 為英文關鍵字建立「完整單字」比對樣式：
+     * 前後不可緊鄰英數字（避免 have→av、difficult→cult、category→gore、filmography→film），
+     * 允許結尾接複數 s / es（zombies、films、demons 仍算命中）。
+     * 中文字不是英數字，因此「AV女優」這類中英夾雜仍可正確比對。
+     */
+    private static Pattern wordPattern(String wordLower) {
+        return WORD_PATTERNS.computeIfAbsent(wordLower, w -> {
+            String body = Pattern.quote(w);
+            boolean endsWithLetter = Character.isLetter(w.charAt(w.length() - 1));
+            String suffix = endsWithLetter ? "(?:e?s)?" : "";
+            return Pattern.compile("(?<![a-z0-9])" + body + suffix + "(?![a-z0-9])");
+        });
+    }
+
+    /**
+     * 計算關鍵字在目標文字中出現的次數（不分大小寫）：
+     * - 含英數字的關鍵字：以完整單字比對
+     * - 純中文關鍵字：以子字串比對（中文沒有空白斷詞）
      */
     public int countKeyword(String targetText, String word) {
         if (targetText == null || word == null || word.isEmpty()) {
@@ -31,6 +59,13 @@ public class WebPage {
         String textLower = targetText.toLowerCase();
         String wordLower = word.toLowerCase();
         int count = 0;
+        if (HAS_LATIN.matcher(wordLower).find()) {
+            Matcher m = wordPattern(wordLower).matcher(textLower);
+            while (m.find()) {
+                count++;
+            }
+            return count;
+        }
         int idx = 0;
         while ((idx = textLower.indexOf(wordLower, idx)) != -1) {
             count++;
@@ -54,6 +89,7 @@ public class WebPage {
         double filmScore = 0.0;
         double horrorScore = 0.0;
         double negativeScore = 0.0;
+        double contextEntityScore = 0.0; // 與查詢無關的經典片名/人物：只當「這是恐怖片網頁」的弱訊號
 
         for (Keyword kw : keywordList.getKeywords()) {
             int titleHits = countKeyword(safeTitle, kw.getName());
@@ -70,11 +106,23 @@ public class WebPage {
                 case HORROR:
                     horrorScore += kw.getWeight() * (4.0 * titleHits + 2.0 * bodyHits);
                     break;
+                case ENTITY:
+                    if (isRelatedToQuery(kw.getName(), queryTerms)) {
+                        // 正是使用者要找的片名/人物：全額計分
+                        horrorScore += kw.getWeight() * (4.0 * titleHits + 2.0 * bodyHits);
+                    } else {
+                        // 無關片名：每個詞最多 1 分，避免表內片名的網頁永遠勝過表外新片
+                        contextEntityScore += Math.min(1.0, 0.3 * (titleHits + bodyHits));
+                    }
+                    break;
                 case NEGATIVE:
                     negativeScore += kw.getWeight() * (titleHits + bodyHits);
                     break;
             }
         }
+
+        // 無關片名的背景分總和上限 5 分
+        horrorScore += Math.min(contextEntityScore, 5.0);
 
         double queryScore = 0.0;
         if (queryTerms != null) {
@@ -102,6 +150,26 @@ public class WebPage {
         } else {
             this.score = Math.max(0.0, filmScore + horrorScore + queryScore + negativeScore);
         }
+    }
+
+    /**
+     * 判斷經典片名/人物是否與本次查詢相關：
+     * - 查詢詞與該詞相同，或該詞完整出現在查詢詞中（如查詢「屍速列車 影評」含「屍速列車」）
+     * - 查詢詞（≥3 字元）完整出現在該詞中（如同義詞展開的「Busan」出現在「train to busan」）
+     * 單字中文片名（咒、牠）只接受完全相同，避免「詛咒」被誤判為《咒》。
+     */
+    private boolean isRelatedToQuery(String entity, List<String> queryTerms) {
+        if (queryTerms == null) return false;
+        String e = entity.toLowerCase();
+        for (String term : queryTerms) {
+            if (term == null) continue;
+            String t = term.trim().toLowerCase();
+            if (t.isEmpty()) continue;
+            if (t.equals(e)) return true;
+            if (e.length() >= 2 && countKeyword(t, e) > 0) return true;
+            if (t.length() >= 3 && !QUERY_STOPWORDS.contains(t) && countKeyword(e, t) > 0) return true;
+        }
+        return false;
     }
 
     /**
