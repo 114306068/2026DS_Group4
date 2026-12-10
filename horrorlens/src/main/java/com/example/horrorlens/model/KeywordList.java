@@ -61,7 +61,7 @@ public class KeywordList {
             "ari aster", "stanley kubrick", "stephen king", "徐漢強", "王淨"
         };
         for (String w : titlesAndPeople) {
-            add(new Keyword(w, 1.5, Keyword.Category.HORROR));
+            add(new Keyword(w, 1.5, Keyword.Category.ENTITY));
         }
 
         // 4. Negative Keywords - 壓低盜版、博弈或無關廣告網頁分數

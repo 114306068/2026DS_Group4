@@ -87,7 +87,8 @@ public class RelativeKeywordExtractor {
 
         // 1. 掃描領域關鍵字庫 (HorrorList)
         for (Keyword kw : keywordList.getKeywords()) {
-            if (kw.getCategory() != Keyword.Category.HORROR) continue;
+            if (kw.getCategory() != Keyword.Category.HORROR
+                && kw.getCategory() != Keyword.Category.ENTITY) continue;
             String term = kw.getName();
             if (term.length() < 2 || excluded.contains(term.toLowerCase())) continue;
 
