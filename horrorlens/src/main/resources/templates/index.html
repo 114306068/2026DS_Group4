@@ -1019,10 +1019,11 @@
             const CATEGORIES = {
                 all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數排序的搜尋結果' },
                 streaming: { label: '正版串流', icon: 'fa-tv',          badgeClass: 'bg-emerald-950/75 text-emerald-300 border-emerald-700/60', tip: 'Netflix、Disney+、HamiVideo、MyVideo 等合法串流平台' },
+                social:    { label: '影音社群', icon: 'fa-hashtag',     badgeClass: 'bg-pink-950/75 text-pink-300 border-pink-700/60', tip: 'YouTube 預告剪輯、Instagram、Threads、TikTok 與影迷討論串' },
                 review:    { label: '深度影評', icon: 'fa-pen-nib',     badgeClass: 'bg-amber-950/75 text-amber-300 border-amber-700/60', tip: '無雷/有雷影評、結局彩蛋解析與影迷觀後感' },
                 wiki:      { label: '電影百科', icon: 'fa-book-open',   badgeClass: 'bg-sky-950/75 text-sky-300 border-sky-700/60', tip: 'IMDb、維基百科、NamuWiki、Kinolights 等演員與劇情檔案' },
                 list:      { label: '片單情報', icon: 'fa-fire',        badgeClass: 'bg-purple-950/75 text-purple-300 border-purple-700/60', tip: '精選恐怖片推薦片單、票房排行與上映情報' },
-                other:     { label: '其他資源', icon: 'fa-film',        badgeClass: 'bg-stone-900 text-stone-300 border-stone-700/60', tip: '預告片、社群討論串與其他延伸影視資訊' }
+                other:     { label: '其他資源', icon: 'fa-film',        badgeClass: 'bg-stone-900 text-stone-300 border-stone-700/60', tip: '其他延伸影視資訊與相關網頁' }
             };
 
             const STREAMING_DOMAINS = [
@@ -1031,13 +1032,17 @@
                 'max.com', 'hbogoasia', 'linetv.tw', 'ani.gamer.com.tw', 'iq.com', 'wetv.vip',
                 'wavve.com', 'tving.com', 'coupangplay.com', 'u-next.jp'
             ];
+            const SOCIAL_DOMAINS = [
+                'youtube.com', 'youtu.be', 'instagram.com', 'threads.net', 'threads.com',
+                'tiktok.com', 'twitter.com', 'x.com', 'reddit.com', 'ptt.cc', 'dcard.tw', 'facebook.com'
+            ];
             const WIKI_DOMAINS = [
                 'imdb.com', 'wikipedia.org', 'atmovies.com.tw', 'movies.yahoo.com.tw',
                 'themoviedb.org', 'douban.com', 'namu.wiki', 'kinolights.com', 'watcha.com',
                 'eiga.com', 'filmarks.com', 'majorcineplex.com', 'sfcinemacity.com'
             ];
             const REVIEW_DOMAINS = [
-                'vocus.cc', 'medium.com', 'pixnet.net', 'ptt.cc', 'dcard.tw',
+                'vocus.cc', 'medium.com', 'pixnet.net',
                 'letterboxd.com', 'rottentomatoes.com', 'dramaqueen.com.tw', 'brunch.co.kr'
             ];
 
@@ -1046,6 +1051,7 @@
                 const t = (title || '').toLowerCase();
 
                 if (STREAMING_DOMAINS.some(d => u.includes(d))) return 'streaming';
+                if (SOCIAL_DOMAINS.some(d => u.includes(d))) return 'social';
                 if (WIKI_DOMAINS.some(d => u.includes(d))
                     || /演員名單|劇情簡介|上映日期|\bcast\b|\bplot\b|줄거리|출연진|등장인물|あらすじ|キャスト|เรื่องย่อ|sinopsis|reparto/.test(t)) {
                     return 'wiki';
@@ -1088,7 +1094,7 @@
                 cards = Array.from(document.querySelectorAll('article.reel-card[data-url]'));
                 if (!bar || cards.length === 0) return;
 
-                const counts = { all: cards.length, streaming: 0, review: 0, wiki: 0, list: 0, other: 0 };
+                const counts = { all: cards.length, streaming: 0, social: 0, review: 0, wiki: 0, list: 0, other: 0 };
 
                 cards.forEach(card => {
                     const cat = classify(card.dataset.url, card.dataset.title);
@@ -1108,7 +1114,7 @@
                     }
                 });
 
-                const order = ['all', 'streaming', 'review', 'wiki', 'list', 'other'];
+                const order = ['all', 'streaming', 'social', 'review', 'wiki', 'list', 'other'];
                 bar.innerHTML = order
                     .filter(key => key === 'all' || counts[key] > 0)
                     .map(key => {

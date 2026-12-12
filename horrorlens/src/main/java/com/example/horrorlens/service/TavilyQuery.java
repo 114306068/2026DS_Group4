@@ -18,8 +18,8 @@ import java.util.Map;
 
 /**
  * 搜尋結果取得模組 (TavilyQuery)：
- * 依指定語言 (zh / en) 送出查詢並解析前 N 筆結果的標題、網址與摘要。
- * 底層串接 Tavily Search API，確保雲端環境穩定取得搜尋結果不被阻擋。
+ * 串接 Tavily Search API，保留 YouTube、Instagram、Threads、TikTok 等影音與社群平台結果，
+ * 僅排除純圖片/PDF 二進位檔案。
  */
 @Service
 public class TavilyQuery {
@@ -38,7 +38,6 @@ public class TavilyQuery {
 
     public List<WebPage> query(String searchQuery, int maxResults, String customApiKey) {
         List<WebPage> pages = new ArrayList<>();
-        // 優先使用使用者自訂的 API Key，若未提供則退回使用伺服器環境變數預設金鑰
         String effectiveKey = (customApiKey != null && !customApiKey.trim().isEmpty())
             ? customApiKey.trim()
             : (apiKey != null ? apiKey.trim() : "");
@@ -77,25 +76,24 @@ public class TavilyQuery {
                         String title = map.get("title") != null ? map.get("title").toString() : "未命名網頁";
                         String snippet = map.get("content") != null ? map.get("content").toString() : "";
 
-                        if (!resultUrl.isEmpty() && !isBlockedDomain(resultUrl)) {
+                        if (!resultUrl.isEmpty() && !isBinaryAsset(resultUrl)) {
                             pages.add(new WebPage(resultUrl, title, snippet));
                         }
                     }
                 }
             }
         } catch (Exception e) {
-            System.err.println("[GoogleQuery] 搜尋發生錯誤 (" + searchQuery + "): " + e.getMessage());
+            System.err.println("[TavilyQuery] 搜尋發生錯誤 (" + searchQuery + "): " + e.getMessage());
         }
 
         return pages;
     }
 
     /**
-     * 排除純影片串流或無法解析文字的社群登入頁，提升爬蟲有效率
+     * 僅排除純圖片與 PDF 檔案；完整保留 YouTube、Instagram、Threads、TikTok 等社群與影音連結
      */
-    private boolean isBlockedDomain(String url) {
+    private boolean isBinaryAsset(String url) {
         String lower = url.toLowerCase();
-        return lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".png")
-            || lower.contains("instagram.com") || lower.contains("tiktok.com");
+        return lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".png") || lower.endsWith(".gif");
     }
 }

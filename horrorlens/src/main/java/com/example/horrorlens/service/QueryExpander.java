@@ -15,9 +15,9 @@ import java.util.SortedMap;
 
 /**
  * Lingua 全語系自動偵測與原生檢索擴充模組 (QueryExpander)：
- * 透過 N-gram 統計語言模型毫秒級辨識全球 15 個主要恐怖片大國語系
- * （含同為拉丁字母的英文、印尼文、西班牙文、法文、德文、義大利文、越南文，以及繁中、日、韓、泰、俄等），
- * 搭配信心門檻保護機制，避免極短外來單字誤判。
+ * 1. 非英文語系（如韓文 파묘、泰文 ธี่หยด、印尼文 Pengabdi Setan、繁中 咒）：直接以原生語系檢索。
+ * 2. 英文輸入（如 IVE、A24、Stephen King）：考量華語圈使用者習慣輸入英文專有名詞但偏好閱讀中文情報，
+ *    自動產生「華語主檢索 ("IVE" 恐怖電影)」+「國際權威檢索 ("IVE" horror movie)」雙軌查詢！
  */
 @Service
 public class QueryExpander {
@@ -27,12 +27,14 @@ public class QueryExpander {
     public record DetectedQuery(
         String langCode,
         String langLabel,
-        String expandedQuery
+        String expandedQuery,
+        String zhCompanionQuery,
+        String movieFallbackQuery
     ) {}
 
     private static final Map<Language, String> LANG_LABELS = Map.ofEntries(
         Map.entry(Language.CHINESE,    "繁體中文 / 華語"),
-        Map.entry(Language.ENGLISH,    "English"),
+        Map.entry(Language.ENGLISH,    "English · 華語優先雙軌"),
         Map.entry(Language.JAPANESE,   "日本語"),
         Map.entry(Language.KOREAN,     "한국어"),
         Map.entry(Language.THAI,       "ภาษาไทย"),
@@ -66,11 +68,28 @@ public class QueryExpander {
         Map.entry(Language.ARABIC,     "فيلم رعب")
     );
 
+    private static final Map<Language, String> MOVIE_ONLY_SUFFIX = Map.ofEntries(
+        Map.entry(Language.CHINESE,    "電影"),
+        Map.entry(Language.ENGLISH,    "電影 movie"),
+        Map.entry(Language.JAPANESE,   "映画"),
+        Map.entry(Language.KOREAN,     "영화"),
+        Map.entry(Language.THAI,       "ภาพยนตร์"),
+        Map.entry(Language.INDONESIAN, "film"),
+        Map.entry(Language.VIETNAMESE, "phim"),
+        Map.entry(Language.SPANISH,    "película"),
+        Map.entry(Language.FRENCH,     "film"),
+        Map.entry(Language.GERMAN,     "Film"),
+        Map.entry(Language.ITALIAN,    "film"),
+        Map.entry(Language.RUSSIAN,    "фильм"),
+        Map.entry(Language.PORTUGUESE, "filme"),
+        Map.entry(Language.TURKISH,    "film"),
+        Map.entry(Language.ARABIC,     "فيلم")
+    );
+
     private LanguageDetector detector;
 
     @PostConstruct
     public void initDetector() {
-        // 載入 15 個主要恐怖片語系並啟用低記憶體模式（僅佔約 30MB RAM，適合 Render 免費方案）
         this.detector = LanguageDetectorBuilder.fromLanguages(
                 Language.CHINESE, Language.ENGLISH, Language.JAPANESE, Language.KOREAN,
                 Language.THAI, Language.INDONESIAN, Language.VIETNAMESE, Language.SPANISH,
@@ -81,43 +100,43 @@ public class QueryExpander {
             .build();
     }
 
-    /**
-     * 偵測輸入語系並產生對應的原生恐怖電影檢索字串
-     */
     public DetectedQuery detectAndExpand(String input) {
         String clean = sanitize(input);
         if (clean.isEmpty()) {
-            return new DetectedQuery("AUTO", "Universal", "");
+            return new DetectedQuery("AUTO", "Universal", "", "", "");
         }
 
-        // 先檢查非拉丁獨立文字（確保日文平片假名、韓文諺文、泰文在單詞下 100% 精準）
+        String searchSubject = formatExactEntityIfShortLatin(clean);
+
         Language scriptHint = detectUniqueScript(clean);
         if (scriptHint != null) {
-            return buildDetectedResult(scriptHint, clean);
+            return buildDetectedResult(scriptHint, clean, searchSubject);
         }
 
-        // 使用 Lingua 計算各語系信心機率分佈
         SortedMap<Language, Double> confidences = detector.computeLanguageConfidenceValues(clean);
         if (!confidences.isEmpty()) {
             Language topLang = confidences.firstKey();
             double topScore = confidences.get(topLang);
 
-            // 若信心分數達標，套用該國恐怖電影語境詞；若信心不足（例如單一自造詞），保留原字不亂加後綴
             if (topScore >= CONFIDENCE_THRESHOLD && topLang != Language.UNKNOWN) {
-                return buildDetectedResult(topLang, clean);
+                return buildDetectedResult(topLang, clean, searchSubject);
             }
         }
 
-        return new DetectedQuery("NATIVE", "原生片名直搜", clean);
+        // 若為未知或極短拉丁專有名詞，預設採「華語優先 + 國際英文」雙軌檢索
+        return new DetectedQuery(
+            "EN/ZH",
+            "英文專有名詞 · 華語優先",
+            searchSubject + " horror movie",
+            searchSubject + " 恐怖電影",
+            searchSubject + " 電影"
+        );
     }
 
     public String expandNative(String input) {
         return detectAndExpand(input).expandedQuery();
     }
 
-    /**
-     * 擷取用於計分 (QueryScore) 的核心查詢詞
-     */
     public List<String> extractScoringTerms(String input) {
         Set<String> terms = new LinkedHashSet<>();
         String clean = sanitize(input);
@@ -132,15 +151,31 @@ public class QueryExpander {
         return new ArrayList<>(terms);
     }
 
-    private DetectedQuery buildDetectedResult(Language lang, String clean) {
+    private DetectedQuery buildDetectedResult(Language lang, String rawClean, String searchSubject) {
         String code = lang.getIsoCode639_1().toString().toUpperCase();
         String label = LANG_LABELS.getOrDefault(lang, lang.name());
-        String suffix = HORROR_SUFFIX.getOrDefault(lang, "");
+        String horrorSuffix = HORROR_SUFFIX.getOrDefault(lang, "horror movie");
+        String movieSuffix = MOVIE_ONLY_SUFFIX.getOrDefault(lang, "movie");
 
-        if (suffix.isEmpty() || alreadyHasHorrorContext(clean, suffix)) {
-            return new DetectedQuery(code, label, clean);
+        String horrorQuery = alreadyHasHorrorContext(rawClean, horrorSuffix)
+            ? searchSubject
+            : searchSubject + " " + horrorSuffix;
+
+        // 針對華語圈使用者輸入英文專有名詞（如 IVE、A24、Stephen King），自動附加繁中伴隨查詢
+        String zhCompanion = (lang == Language.ENGLISH)
+            ? (alreadyHasHorrorContext(rawClean, "恐怖") ? searchSubject : searchSubject + " 恐怖電影")
+            : "";
+
+        String movieFallback = searchSubject + " " + movieSuffix;
+
+        return new DetectedQuery(code, label, horrorQuery, zhCompanion, movieFallback);
+    }
+
+    private String formatExactEntityIfShortLatin(String text) {
+        if (text.matches("^[A-Za-z]{2,4}$")) {
+            return "\"" + text.toUpperCase() + "\"";
         }
-        return new DetectedQuery(code, label, clean + " " + suffix);
+        return text;
     }
 
     private Language detectUniqueScript(String text) {
@@ -183,6 +218,6 @@ public class QueryExpander {
 
     private String sanitize(String input) {
         if (input == null) return "";
-        return input.replace("《", " ").replace("》", " ").trim().replaceAll("\\s+", " ");
+        return input.replace("《", " ").replace("》", " ").replace("\"", " ").trim().replaceAll("\\s+", " ");
     }
 }
