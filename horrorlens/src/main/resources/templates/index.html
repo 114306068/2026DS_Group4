@@ -211,10 +211,18 @@
             transition: opacity 0.18s ease, transform 0.18s ease;
             z-index: 60;
         }
+        /* 卡片內徽章靠左對齊，避免貼齊卡片左邊界被裁切 */
+        .reel-card .reel-tooltip::after {
+            left: 0;
+            transform: translateX(0) translateY(4px);
+        }
         .reel-tooltip:hover::after {
             opacity: 1;
             visibility: visible;
             transform: translateX(-50%) translateY(0);
+        }
+        .reel-card .reel-tooltip:hover::after {
+            transform: translateX(0) translateY(0);
         }
 
         /* 午夜特映 · 懸浮聚光燈海報牆樣式 */
@@ -456,29 +464,29 @@
             <i class="fa-solid fa-compact-disc text-4xl text-red-600 spin-reel mb-4"></i>
             <p class="font-horror-title text-lg text-stone-200 tracking-wide">膠卷轉動中，影院片單讀取中...</p>
             <p class="font-reel-mono text-xs text-stone-400 mt-2">
-                比對跨語系片名 ➔ 檢索影評與劇情檔案 ➔ 依恐懼指數排序
+                偵測原生語系 ➔ 檢索影評與劇情檔案 ➔ 依恐懼指數排序
             </p>
         </div>
 
-        <!-- 查詢擴充與系統資訊列（有查詢詞時顯示） -->
+        <!-- 查詢擴充與系統資訊列（自動偵測輸入語言並直接以該語言檢索） -->
         <section th:if="${query != null && !query.isEmpty()}" class="mb-6 p-4 rounded-xl bg-stone-900/60 border border-stone-800/90 text-xs sm:text-sm">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-800/80">
                 <div class="flex items-center gap-2 text-stone-300">
-                    <i class="fa-solid fa-film text-red-500"></i>
-                    <span>放映機已啟動</span>
+                    <i class="fa-solid fa-language text-red-500"></i>
+                    <span>多語系自動偵測檢索已啟動</span>
                 </div>
                 <span class="font-reel-mono text-xs text-stone-400">
-                    檢索關鍵字：<strong class="text-red-400" th:text="${query}">關鍵字</strong>
+                    原始輸入：<strong class="text-red-400" th:text="${query}">關鍵字</strong>
                 </span>
             </div>
-            <div class="mt-2.5 flex flex-wrap gap-3 font-reel-mono text-xs text-stone-400">
-                <span class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800">
-                    <span class="text-red-500">繁體中文查詢:</span>
-                    <span th:text="${zhQuery != null ? zhQuery : query + ' 恐怖電影'}">厲陰宅 恐怖電影</span>
+            <div class="mt-2.5 flex flex-wrap items-center gap-2.5 font-reel-mono text-xs text-stone-400">
+                <span class="bg-stone-950 px-2.5 py-1 rounded border border-red-900/50 inline-flex items-center gap-1.5">
+                    <span class="text-red-400 font-bold" th:text="${detectedLangCode != null ? detectedLangCode : 'ZH'}">ZH</span>
+                    <span class="text-stone-500" th:text="'(' + (${detectedLangLabel != null ? detectedLangLabel : '繁體中文'}) + ')'">(繁體中文)</span>
                 </span>
-                <span class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800">
-                    <span class="text-amber-500">英文查詢:</span>
-                    <span th:text="${enQuery != null ? enQuery : query + ' horror movie'}">The Conjuring horror movie</span>
+                <span class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800 inline-flex items-center gap-1.5 text-stone-200">
+                    <i class="fa-solid fa-terminal text-[10px] text-amber-500"></i>
+                    <span th:text="${nativeQuery != null ? nativeQuery : query}">船 恐怖電影</span>
                 </span>
             </div>
         </section>
@@ -494,11 +502,11 @@
             <!-- 智慧分類篩選膠卷列 (由 CategoryFilterModule 自動統計並綁定) -->
             <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
 
-            <!-- 逐筆渲染 WebTree 卡片 -->
+            <!-- 逐筆渲染 WebTree 卡片（移除 overflow-hidden 避免懸停提示氣泡被裁切） -->
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
                      th:data-title="${tree.root.page.title}"
-                     class="reel-card rounded-xl p-5 sm:p-6 relative overflow-hidden">
+                     class="reel-card rounded-xl p-5 sm:p-6 relative">
                 <!-- 頂部底片編號、自動分類徽章與分數徽章 -->
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-2.5">
                     <div class="flex flex-wrap items-center gap-2 font-reel-mono text-xs text-stone-500">
@@ -814,9 +822,9 @@
                 <div class="w-9 h-9 rounded-lg bg-red-950/60 border border-red-900/50 flex items-center justify-center text-red-500 mb-3">
                     <i class="fa-solid fa-language"></i>
                 </div>
-                <h3 class="font-bold text-stone-200 text-base mb-1.5">跨語系片名精準對照</h3>
+                <h3 class="font-bold text-stone-200 text-base mb-1.5">多語系原生自動偵測</h3>
                 <p class="text-xs text-stone-400 leading-relaxed">
-                    自動連結中英文片名與恐怖類型，不再被五花八門的台灣譯名誤導。
+                    支援繁體中文、英文、日文與韓文直接檢索，自動辨識語言並鎖定在地影視與影評資源。
                 </p>
             </div>
 
@@ -1069,15 +1077,6 @@
                 const tokenSet = new Set();
                 rawQuery.replace(/[《》]/g, ' ').split(/\s+/).forEach(w => {
                     if (w.length >= 1 && !STOP_WORDS.has(w.toLowerCase())) tokenSet.add(w);
-                });
-
-                document.querySelectorAll('section span').forEach(span => {
-                    const txt = span.textContent.trim();
-                    if (txt.includes('horror movie') || txt.includes('恐怖電影')) {
-                        txt.replace(/horror movie|恐怖電影|電影/gi, '').split(/\s+/).forEach(w => {
-                            if (w.length >= 2 && !STOP_WORDS.has(w.toLowerCase())) tokenSet.add(w);
-                        });
-                    }
                 });
 
                 const tokens = Array.from(tokenSet).sort((a, b) => b.length - a.length);
