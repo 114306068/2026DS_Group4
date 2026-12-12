@@ -166,6 +166,57 @@
             animation: spinReel 2.2s linear infinite;
         }
 
+        /* 智慧分類篩選頁籤樣式 */
+        .filter-pill {
+            background: rgba(20, 20, 26, 0.85);
+            border: 1px solid #292524;
+            color: #a8a29e;
+            transition: all 0.22s ease;
+        }
+        .filter-pill:hover {
+            border-color: #7f1d1d;
+            color: #fecaca;
+            background: rgba(69, 10, 10, 0.35);
+        }
+        .filter-pill.is-active {
+            background: linear-gradient(135deg, #7f1d1d, #991b1b);
+            border-color: #ef4444;
+            color: #ffffff;
+            box-shadow: 0 4px 14px -2px rgba(220, 38, 38, 0.45);
+        }
+
+        /* 懸停小提示氣泡 (Horror Tooltip) */
+        .reel-tooltip {
+            position: relative;
+        }
+        .reel-tooltip::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%) translateY(4px);
+            background: rgba(14, 14, 18, 0.96);
+            color: #f5f5f4;
+            border: 1px solid rgba(185, 28, 28, 0.7);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.85);
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-family: 'Noto Sans TC', sans-serif;
+            font-weight: 400;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.18s ease, transform 0.18s ease;
+            z-index: 60;
+        }
+        .reel-tooltip:hover::after {
+            opacity: 1;
+            visibility: visible;
+            transform: translateX(-50%) translateY(0);
+        }
+
         /* 午夜特映 · 懸浮聚光燈海報牆樣式 */
         .poster-carousel {
             scrollbar-width: none;
@@ -435,50 +486,35 @@
         <!-- ==================== 搜尋結果區 ==================== -->
         <!-- 情況 A：已接上後端 WebTree 結果 (trees) -->
         <section th:if="${trees != null && !trees.isEmpty()}" class="space-y-5">
-            <div class="flex items-center justify-between text-xs font-reel-mono text-stone-400 px-1">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-reel-mono text-stone-400 px-1">
                 <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（<span th:text="${aiReranked} ? '依 AI 相關度 × 恐怖指數混合排序' : '依恐怖指數排序'">依恐怖指數排序</span>）</span>
+                <span id="filterSummaryHint" class="text-stone-500">顯示全部分類</span>
             </div>
 
+            <!-- 智慧分類篩選膠卷列 (由 CategoryFilterModule 自動統計並綁定) -->
+            <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
+
             <!-- 逐筆渲染 WebTree 卡片 -->
-            <article th:each="tree, iterStat : ${trees}" class="reel-card rounded-xl p-5 sm:p-6 relative overflow-hidden">
-                <!-- 頂部底片編號與分數徽章 -->
+            <article th:each="tree, iterStat : ${trees}"
+                     th:data-url="${tree.root.page.url}"
+                     th:data-title="${tree.root.page.title}"
+                     class="reel-card rounded-xl p-5 sm:p-6 relative overflow-hidden">
+                <!-- 頂部底片編號、自動分類徽章與分數徽章 -->
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-2.5">
-                    <div class="flex items-center gap-2 font-reel-mono text-xs text-stone-500">
+                    <div class="flex flex-wrap items-center gap-2 font-reel-mono text-xs text-stone-500">
                         <span class="px-2 py-0.5 rounded bg-red-950/60 text-red-400 border border-red-900/50 font-bold"
                               th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</span>
-                        <span class="truncate max-w-[220px] sm:max-w-md text-stone-400" th:text="${tree.root.page.url}">https://example.com</span>
+                        <!-- 動態類型標籤槽位 -->
+                        <span class="category-badge-slot"></span>
+                        <span class="truncate max-w-[200px] sm:max-w-sm text-stone-400" th:text="${tree.root.page.url}">https://example.com</span>
                     </div>
 
                     <div class="flex items-center gap-2">
                     <!-- AI 相關度徽章（有 AI 評分時才顯示） -->
-                    <div th:if="${tree.aiScore != null}" class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-amber-900/50 shadow-inner"
-                         title="由 Claude 依查詢語意評估的相關程度 (0–10)">
-                        <span class="font-reel-mono text-[11px] text-stone-400 uppercase"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-amber-500/80"></i>AI 相關度</span>
-                        <span class="font-reel-mono text-base sm:text-lg font-bold text-amber-400"
-                              th:text="${tree.aiScore} + '/10'">9/10</span>
-                    </div>
-                    <!-- TreeScore 總分徽章 -->
-                    <div class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-red-900/50 shadow-inner">
-                        <span class="font-reel-mono text-[11px] text-stone-400 uppercase">恐怖指數</span>
-                        <span class="font-reel-mono text-base sm:text-lg font-bold text-red-500"
-                              th:text="${#numbers.formatDecimal(tree.score, 1, 1)}">88.5</span>
-                    </div>
-                    </div>
-                </div>
-
-                <!-- 網頁標題連結 -->
-                <h2 class="text-lg sm:text-xl font-bold text-stone-100 hover:text-red-400 transition-colors mb-2 leading-snug">
-                    <a th:href="${tree.root.page.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2">
                         <span th:text="${tree.root.page.title}">電影標題範例</span>
                         <i class="fa-solid fa-arrow-up-right-from-square text-xs text-stone-500"></i>
                     </a>
                 </h2>
-
-                <!-- AI 評語 -->
-                <p th:if="${tree.aiReason != null && !tree.aiReason.isEmpty()}" class="text-xs text-amber-300/90 mb-2 flex items-start gap-1.5">
-                    <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-amber-500/80"></i>
-                    <span th:text="${tree.aiReason}">這篇是《屍速列車》的完整劇情解析</span>
-                </p>
 
                 <!-- 網頁摘要 -->
                 <p class="highlightable text-sm text-stone-300/90 leading-relaxed mb-4 line-clamp-3" th:text="${tree.root.page.snippet}">
@@ -1039,6 +1075,119 @@
         })();
 
         /**
+         * 模組 4.5：搜尋結果智慧語意分類與篩選列 (CategoryFilterModule)
+         * 依網域與標題自動標註「正版串流 / 深度影評 / 電影百科 / 片單情報 / 其他資源」
+         */
+        const CategoryFilterModule = (() => {
+            const CATEGORIES = {
+                all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數與 AI 混合排序的搜尋結果' },
+                streaming: { label: '正版串流', icon: 'fa-tv',          badgeClass: 'bg-emerald-950/75 text-emerald-300 border-emerald-700/60', tip: 'Netflix、Disney+、HamiVideo、MyVideo 等合法串流平台' },
+                review:    { label: '深度影評', icon: 'fa-pen-nib',     badgeClass: 'bg-amber-950/75 text-amber-300 border-amber-700/60', tip: '無雷/有雷影評、結局彩蛋解析與影迷觀後感' },
+                wiki:      { label: '電影百科', icon: 'fa-book-open',   badgeClass: 'bg-sky-950/75 text-sky-300 border-sky-700/60', tip: 'IMDb、維基百科、開眼電影網等演員與劇情檔案' },
+                list:      { label: '片單情報', icon: 'fa-fire',        badgeClass: 'bg-purple-950/75 text-purple-300 border-purple-700/60', tip: '精選恐怖片推薦片單、票房排行與上映情報' },
+                other:     { label: '其他資源', icon: 'fa-film',        badgeClass: 'bg-stone-900 text-stone-300 border-stone-700/60', tip: '預告片、社群討論串與其他延伸影視資訊' }
+            };
+
+            const STREAMING_DOMAINS = [
+                'netflix.com', 'disneyplus.com', 'hamivideo.hinet.net', 'myvideo.net.tw',
+                'video.friday.tw', 'catchplay.com', 'primevideo.com', 'tv.apple.com',
+                'max.com', 'hbogoasia', 'linetv.tw', 'ani.gamer.com.tw', 'iq.com', 'wetv.vip'
+            ];
+            const WIKI_DOMAINS = [
+                'imdb.com', 'wikipedia.org', 'atmovies.com.tw', 'movies.yahoo.com.tw',
+                'themoviedb.org', 'douban.com'
+            ];
+            const REVIEW_DOMAINS = [
+                'vocus.cc', 'medium.com', 'pixnet.net', 'ptt.cc', 'dcard.tw',
+                'letterboxd.com', 'rottentomatoes.com', 'dramaqueen.com.tw'
+            ];
+
+            function classify(url, title) {
+                const u = (url || '').toLowerCase();
+                const t = (title || '').toLowerCase();
+
+                if (STREAMING_DOMAINS.some(d => u.includes(d))) return 'streaming';
+                if (WIKI_DOMAINS.some(d => u.includes(d)) || /演員名單|劇情簡介|上映日期|\bcast\b|\bplot\b/.test(t)) return 'wiki';
+                if (REVIEW_DOMAINS.some(d => u.includes(d)) || /影評|解析|結局|彩蛋|無雷|有雷|觀後感|深度|拆解|review|explained/.test(t)) return 'review';
+                if (/推薦|片單|盤點|必看|top\s*\d+|排行|預告|票房|新聞|情報|即將上映/.test(t)) return 'list';
+                return 'other';
+            }
+
+            let cards = [];
+            let currentFilter = 'all';
+
+            function applyFilter(catKey) {
+                currentFilter = catKey;
+                let visibleCount = 0;
+
+                cards.forEach(card => {
+                    const match = (catKey === 'all' || card.dataset.category === catKey);
+                    card.classList.toggle('hidden', !match);
+                    if (match) visibleCount++;
+                });
+
+                document.querySelectorAll('#categoryFilterBar .filter-pill').forEach(btn => {
+                    btn.classList.toggle('is-active', btn.dataset.cat === catKey);
+                });
+
+                const hintEl = document.getElementById('filterSummaryHint');
+                if (hintEl) {
+                    hintEl.textContent = catKey === 'all'
+                        ? '顯示全部分類'
+                        : `篩選「${CATEGORIES[catKey].label}」· 共 ${visibleCount} 筆`;
+                }
+            }
+
+            function init() {
+                const bar = document.getElementById('categoryFilterBar');
+                cards = Array.from(document.querySelectorAll('article.reel-card[data-url]'));
+                if (!bar || cards.length === 0) return;
+
+                const counts = { all: cards.length, streaming: 0, review: 0, wiki: 0, list: 0, other: 0 };
+
+                cards.forEach(card => {
+                    const cat = classify(card.dataset.url, card.dataset.title);
+                    card.dataset.category = cat;
+                    counts[cat]++;
+
+                    const slot = card.querySelector('.category-badge-slot');
+                    const meta = CATEGORIES[cat];
+                    if (slot && meta) {
+                        slot.innerHTML = `
+                            <span data-tooltip="${meta.tip}"
+                                  class="reel-tooltip inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[11px] font-medium cursor-help ${meta.badgeClass}">
+                                <i class="fa-solid ${meta.icon} text-[9px]"></i>
+                                <span>${meta.label}</span>
+                            </span>
+                        `;
+                    }
+                });
+
+                // 只顯示數量大於 0 的分類頁籤（全部永遠顯示）
+                const order = ['all', 'streaming', 'review', 'wiki', 'list', 'other'];
+                bar.innerHTML = order
+                    .filter(key => key === 'all' || counts[key] > 0)
+                    .map(key => {
+                        const meta = CATEGORIES[key];
+                        const activeCls = key === 'all' ? 'is-active' : '';
+                        return `
+                            <button type="button"
+                                    data-cat="${key}"
+                                    data-tooltip="${meta.tip}"
+                                    onclick="CategoryFilterModule.applyFilter('${key}')"
+                                    class="reel-tooltip filter-pill ${activeCls} inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer">
+                                <i class="fa-solid ${meta.icon} text-[11px]"></i>
+                                <span>${meta.label}</span>
+                                <span class="font-reel-mono text-[11px] opacity-80">(${counts[key]})</span>
+                            </button>
+                        `;
+                    }).join('');
+            }
+
+            return { init, applyFilter };
+        })();
+
+        /**
          * 模組 5：午夜特映懸浮聚光燈海報牆 (PosterCarouselModule)
          */
         const PosterCarouselModule = (() => {
@@ -1176,6 +1325,7 @@
             SearchUIModule.init();
             AutocompleteModule.init();
             HighlightModule.apply();
+            CategoryFilterModule.init();
             PosterCarouselModule.init();
         });
     </script>
