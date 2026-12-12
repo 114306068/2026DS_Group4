@@ -377,7 +377,7 @@
                         type="text"
                         name="query"
                         th:value="${query}"
-                        placeholder="輸入任何語系的片名、恐怖類型或地區（例：咒、Pengabdi Setan、El Orfanato、ธี่หยด）..."
+                        placeholder="輸入任何語系的片名、恐怖類型或地區（例：咒、파묘、Pengabdi Setan、El Orfanato、ธี่หยด）..."
                         autocomplete="off"
                         required
                         class="w-full bg-transparent text-stone-100 placeholder-stone-500 text-sm sm:text-base px-2 py-2.5 focus:outline-none"
@@ -452,11 +452,11 @@
             <div class="mt-2.5 flex flex-wrap items-center gap-2.5 font-reel-mono text-xs text-stone-400">
                 <span class="bg-stone-950 px-2.5 py-1 rounded border border-red-900/50 text-red-400 font-bold"
                       th:text="${(detectedLangCode != null ? detectedLangCode : 'AUTO') + ' (' + (detectedLangLabel != null ? detectedLangLabel : 'Universal') + ')'}">
-                    ID (Bahasa Indonesia)
+                    KO (한국어)
                 </span>
                 <span class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800 inline-flex items-center gap-1.5 text-stone-200">
                     <i class="fa-solid fa-terminal text-[10px] text-amber-500"></i>
-                    <span th:text="${nativeQuery != null ? nativeQuery : query}">Pengabdi Setan film horor</span>
+                    <span th:text="${nativeQuery != null ? nativeQuery : query}">파묘 공포 영화</span>
                 </span>
             </div>
         </section>
@@ -1020,7 +1020,7 @@
                 all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數排序的搜尋結果' },
                 streaming: { label: '正版串流', icon: 'fa-tv',          badgeClass: 'bg-emerald-950/75 text-emerald-300 border-emerald-700/60', tip: 'Netflix、Disney+、HamiVideo、MyVideo 等合法串流平台' },
                 review:    { label: '深度影評', icon: 'fa-pen-nib',     badgeClass: 'bg-amber-950/75 text-amber-300 border-amber-700/60', tip: '無雷/有雷影評、結局彩蛋解析與影迷觀後感' },
-                wiki:      { label: '電影百科', icon: 'fa-book-open',   badgeClass: 'bg-sky-950/75 text-sky-300 border-sky-700/60', tip: 'IMDb、維基百科、開眼電影網等演員與劇情檔案' },
+                wiki:      { label: '電影百科', icon: 'fa-book-open',   badgeClass: 'bg-sky-950/75 text-sky-300 border-sky-700/60', tip: 'IMDb、維基百科、NamuWiki、Kinolights 等演員與劇情檔案' },
                 list:      { label: '片單情報', icon: 'fa-fire',        badgeClass: 'bg-purple-950/75 text-purple-300 border-purple-700/60', tip: '精選恐怖片推薦片單、票房排行與上映情報' },
                 other:     { label: '其他資源', icon: 'fa-film',        badgeClass: 'bg-stone-900 text-stone-300 border-stone-700/60', tip: '預告片、社群討論串與其他延伸影視資訊' }
             };
@@ -1028,15 +1028,17 @@
             const STREAMING_DOMAINS = [
                 'netflix.com', 'disneyplus.com', 'hamivideo.hinet.net', 'myvideo.net.tw',
                 'video.friday.tw', 'catchplay.com', 'primevideo.com', 'tv.apple.com',
-                'max.com', 'hbogoasia', 'linetv.tw', 'ani.gamer.com.tw', 'iq.com', 'wetv.vip'
+                'max.com', 'hbogoasia', 'linetv.tw', 'ani.gamer.com.tw', 'iq.com', 'wetv.vip',
+                'wavve.com', 'tving.com', 'coupangplay.com', 'u-next.jp'
             ];
             const WIKI_DOMAINS = [
                 'imdb.com', 'wikipedia.org', 'atmovies.com.tw', 'movies.yahoo.com.tw',
-                'themoviedb.org', 'douban.com'
+                'themoviedb.org', 'douban.com', 'namu.wiki', 'kinolights.com', 'watcha.com',
+                'eiga.com', 'filmarks.com', 'majorcineplex.com', 'sfcinemacity.com'
             ];
             const REVIEW_DOMAINS = [
                 'vocus.cc', 'medium.com', 'pixnet.net', 'ptt.cc', 'dcard.tw',
-                'letterboxd.com', 'rottentomatoes.com', 'dramaqueen.com.tw'
+                'letterboxd.com', 'rottentomatoes.com', 'dramaqueen.com.tw', 'brunch.co.kr'
             ];
 
             function classify(url, title) {
@@ -1044,9 +1046,17 @@
                 const t = (title || '').toLowerCase();
 
                 if (STREAMING_DOMAINS.some(d => u.includes(d))) return 'streaming';
-                if (WIKI_DOMAINS.some(d => u.includes(d)) || /演員名單|劇情簡介|上映日期|\bcast\b|\bplot\b/.test(t)) return 'wiki';
-                if (REVIEW_DOMAINS.some(d => u.includes(d)) || /影評|解析|結局|彩蛋|無雷|有雷|觀後感|深度|拆解|review|explained/.test(t)) return 'review';
-                if (/推薦|片單|盤點|必看|top\s*\d+|排行|預告|票房|新聞|情報|即將上映/.test(t)) return 'list';
+                if (WIKI_DOMAINS.some(d => u.includes(d))
+                    || /演員名單|劇情簡介|上映日期|\bcast\b|\bplot\b|줄거리|출연진|등장인물|あらすじ|キャスト|เรื่องย่อ|sinopsis|reparto/.test(t)) {
+                    return 'wiki';
+                }
+                if (REVIEW_DOMAINS.some(d => u.includes(d))
+                    || /影評|解析|結局|彩蛋|無雷|有雷|觀後感|深度|拆解|review|explained|리뷰|해석|결말|후기|감상|レビュー|ネタバレ|考察|รีวิว|วิจารณ์|critique|reseña|ulasan/.test(t)) {
+                    return 'review';
+                }
+                if (/推薦|片單|盤點|必看|top\s*\d+|排行|預告|票房|新聞|情報|即將上映|추천|비슷한\s*영화|순위|예고편|박스오피스|おすすめ|ランキング|予告|แนะนำ|อันดับ|películas\s*similares|rekomendasi/.test(t)) {
+                    return 'list';
+                }
                 return 'other';
             }
 
