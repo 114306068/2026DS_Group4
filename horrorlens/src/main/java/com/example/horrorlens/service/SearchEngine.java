@@ -24,7 +24,7 @@ import java.util.concurrent.Executors;
 public class SearchEngine {
 
     private final QueryExpander queryExpander;
-    private final GoogleQuery googleQuery;
+    private final TavilyQuery tavilyQuery;
     private final HTMLHandler htmlHandler;
     private final Ranker ranker;
     private final KeywordList keywordList;
@@ -35,14 +35,14 @@ public class SearchEngine {
 
     public SearchEngine(
         QueryExpander queryExpander,
-        GoogleQuery googleQuery,
+        TavilyQuery tavilyQuery,
         HTMLHandler htmlHandler,
         Ranker ranker,
         KeywordList keywordList,
         AiReranker aiReranker
     ) {
         this.queryExpander = queryExpander;
-        this.googleQuery = googleQuery;
+        this.tavilyQuery = tavilyQuery;
         this.htmlHandler = htmlHandler;
         this.ranker = ranker;
         this.keywordList = keywordList;
@@ -70,8 +70,8 @@ public class SearchEngine {
         String nativeQuery = queryExpander.expandNative(rawQuery);
         List<String> scoringTerms = queryExpander.extractScoringTerms(rawQuery);
 
-        // 2. 直接以偵測到的語言送出檢索取得前 10 筆高關聯結果 (GoogleQuery)
-        List<WebPage> mergedPages = googleQuery.query(nativeQuery, 10, customApiKey);
+        // 2. 直接以偵測到的語言送出檢索取得前 10 筆高關聯結果 (TavilyQuery)
+        List<WebPage> mergedPages = tavilyQuery.query(nativeQuery, 10, customApiKey);
 
         // 3. 平行抓取每個網頁 HTML、解析內文與子連結並建置 WebTree
         List<WebTree> trees = buildWebTreesParallel(mergedPages, scoringTerms);
