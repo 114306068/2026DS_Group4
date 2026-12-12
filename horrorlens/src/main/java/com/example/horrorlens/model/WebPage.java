@@ -129,8 +129,10 @@ public class WebPage {
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
         double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment;
 
+        // 若完全沒有命中使用者輸入的任何核心關鍵字，直接歸零淘汰，絕不讓「恐怖電影維基百科」等泛用詞充數
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
-            rawTotal *= 0.25;
+            this.score = 0.0;
+            return 0.0;
         }
         if ((filmScore + horrorScore) <= 0.0) {
             rawTotal *= 0.35;

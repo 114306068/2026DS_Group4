@@ -178,8 +178,9 @@ public class QueryExpander {
     }
 
     private String formatExactEntityIfShortLatin(String text) {
-        if (text.matches("^[A-Za-z]{2,4}$")) {
-            return "\"" + text.toUpperCase() + "\"";
+        // 針對純英文字母專有名詞（如 IVE、TWICE、BTS、A24）加上精準引號，避免搜尋引擎忽略專有名詞只搜後綴
+        if (text.matches("^[A-Za-z0-9]{2,10}$")) {
+            return "\"" + text + "\"";
         }
         return text;
     }
