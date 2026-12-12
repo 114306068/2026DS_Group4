@@ -1,6 +1,7 @@
 package com.example.horrorlens.controller;
 
 import com.example.horrorlens.model.WebTree;
+import com.example.horrorlens.service.QueryExpander;
 import com.example.horrorlens.service.RelativeKeywordExtractor;
 import com.example.horrorlens.service.SearchEngine;
 import org.springframework.stereotype.Controller;
@@ -16,7 +17,7 @@ import java.util.Set;
 
 /**
  * 展示層控制器 (SearchController)：
- * 協調 SearchEngine 與 RelativeKeywordExtractor，並提供即時預測查詢 API。
+ * 協調 SearchEngine 與 RelativeKeywordExtractor，並將 Lingua 語系辨識結果傳遞至前端展示。
  */
 @Controller
 public class SearchController {
@@ -46,21 +47,20 @@ public class SearchController {
 
         if (query != null && !query.trim().isEmpty()) {
             String trimmedQuery = query.trim();
+            QueryExpander.DetectedQuery detected = searchEngine.analyzeQuery(trimmedQuery);
             List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
             List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, trimmedQuery, 8);
 
             model.addAttribute("trees", trees);
             model.addAttribute("relativeKeywords", relativeKeywords);
-            model.addAttribute("nativeQuery", searchEngine.getExpandedNative(trimmedQuery));
+            model.addAttribute("detectedLangCode", detected.langCode());
+            model.addAttribute("detectedLangLabel", detected.langLabel());
+            model.addAttribute("nativeQuery", detected.expandedQuery());
         }
 
         return "index";
     }
 
-    /**
-     * 即時預測查詢端點 (Autocomplete API)：
-     * 結合跨語系擴充規則與熱門恐怖片詞庫，回傳給前端搜尋框下拉選單。
-     */
     @GetMapping("/api/suggest")
     @ResponseBody
     public List<String> suggest(@RequestParam(value = "q", defaultValue = "") String q) {
