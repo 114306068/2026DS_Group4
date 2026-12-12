@@ -32,6 +32,26 @@ public class WebPage {
     private static final java.util.Set<String> QUERY_STOPWORDS =
         java.util.Set.of("the", "and", "for", "with", "from", "movie", "film", "horror");
 
+    // 正版合法串流平台網域清單（優先推升至搜尋結果前排）
+    private static final List<String> LEGAL_STREAMING_DOMAINS = List.of(
+        "netflix.com", "disneyplus.com", "hamivideo.hinet.net", "myvideo.net.tw",
+        "video.friday.tw", "catchplay.com", "primevideo.com", "tv.apple.com",
+        "max.com", "hbogoasia.tw", "linetv.tw", "ani.gamer.com.tw", "iq.com", "wetv.vip"
+    );
+
+    // 權威影視資料庫與專業影評網域
+    private static final List<String> AUTHORITY_MOVIE_DOMAINS = List.of(
+        "imdb.com", "rottentomatoes.com", "letterboxd.com", "wikipedia.org",
+        "atmovies.com.tw", "movies.yahoo.com.tw", "vocus.cc", "themoviedb.org"
+    );
+
+    // 常見盜版線上看網域或標題關鍵字（溫和降權，不完全封殺）
+    private static final List<String> PIRACY_SIGNALS = List.of(
+        "gimy", "xiaoya", "小鴨", "劇迷", "楓林網", "imaple", "94i", "泥巴影院",
+        "努努影院", "movieffm", "olevod", "duboku", "獨播庫", "人人影視",
+        "bd高清", "hd中字", "hd1080p", "免費線上看", "線上看完整版", "搶先版"
+    );
+
     /**
      * 為英文關鍵字建立「完整單字」比對樣式：
      * 前後不可緊鄰英數字（避免 have→av、difficult→cult、category→gore、filmography→film），
@@ -75,7 +95,7 @@ public class WebPage {
     }
 
     /**
-     * 依照報告第 5 頁計分公式計算單一網頁分數：
+     * 依照報告第 5 頁計分公式計算單一網頁分數，並整合串流平台與網域權威權重：
      * - FilmScore   = 5 * 標題出現次數 + 2 * 內文出現次數
      * - HorrorScore = 4 * 標題出現次數 + 2 * 內文出現次數
      * - QueryScore  = 8 * 使用者關鍵字標題出現次數 + 4 * 使用者關鍵字內文出現次數
@@ -144,12 +164,45 @@ public class WebPage {
             }
         }
 
-        // 報告核心過濾條件：必須同時命中查詢詞與恐怖/電影背景詞
+        // 報告核心過濾條件：必須同時命中查詢詞與恐怖/電影背景詞，並套用平台權威加權
+        double platformAdjustment = computePlatformAdjustment(this.url, safeTitle, safeBody);
         if (queryScore == 0 || (filmScore + horrorScore) <= 0) {
-            this.score = Math.max(0.0, (queryScore + filmScore + horrorScore) * 0.2 + negativeScore);
+            this.score = Math.max(0.0, (queryScore + filmScore + horrorScore) * 0.2 + negativeScore + platformAdjustment);
         } else {
-            this.score = Math.max(0.0, filmScore + horrorScore + queryScore + negativeScore);
+            this.score = Math.max(0.0, filmScore + horrorScore + queryScore + negativeScore + platformAdjustment);
         }
+    }
+
+    /**
+     * 計算串流平台與網域權威加成 / 盜版線看溫和降權：
+     * - 正版合法串流平台（Netflix、Disney+、HamiVideo 等）：+26.0 分
+     * - 權威電影資料庫與影評站（IMDb、維基、開眼等）：+12.0 分
+     * - 盜版線上看站點與搶先版字樣：-18.0 分（仍可搜到，但排在正版與影評之後）
+     */
+    private double computePlatformAdjustment(String targetUrl, String titleText, String bodyText) {
+        String lowerUrl = targetUrl != null ? targetUrl.toLowerCase() : "";
+        String lowerTitle = titleText != null ? titleText.toLowerCase() : "";
+        String combined = lowerUrl + " " + lowerTitle + " " + (bodyText != null ? bodyText.toLowerCase() : "");
+
+        for (String domain : LEGAL_STREAMING_DOMAINS) {
+            if (lowerUrl.contains(domain)) {
+                return 26.0;
+            }
+        }
+        for (String domain : AUTHORITY_MOVIE_DOMAINS) {
+            if (lowerUrl.contains(domain)) {
+                return 12.0;
+            }
+        }
+        for (String signal : PIRACY_SIGNALS) {
+            if (lowerUrl.contains(signal) || lowerTitle.contains(signal)) {
+                return -18.0;
+            }
+            if (combined.contains(signal)) {
+                return -10.0;
+            }
+        }
+        return 0.0;
     }
 
     /**

@@ -66,7 +66,8 @@ public class KeywordList {
 
         // 4. Negative Keywords - 壓低盜版、博弈或無關廣告網頁分數
         String[] negativeWords = {
-            "線上看小鴨", "免費高清線上看", "娛樂城", "博弈", "下注", "色情", "av"
+            "線上看小鴨", "免費高清線上看", "gimy", "劇迷", "楓林網", "小鴨影音",
+            "bd高清", "hd中字", "線上看完整版", "娛樂城", "博弈", "下注", "色情", "av"
         };
         for (String w : negativeWords) {
             add(new Keyword(w, -15.0, Keyword.Category.NEGATIVE));
