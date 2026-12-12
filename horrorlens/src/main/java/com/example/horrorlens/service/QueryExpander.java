@@ -8,85 +8,36 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 原生多語系查詢擴充模組 (QueryExpander)：
- * 自動透過 Unicode 字元區段偵測使用者輸入的語言（繁體中文 / 英文 / 日文 / 韓文），
- * 免維護翻譯字典，直接以對應語言補上恐怖電影語境詞進行原生檢索。
+ * 全語系通用原生檢索模組 (QueryExpander)：
+ * 不硬猜語言、不強加特定語言後綴，完整保留使用者輸入的任何語系片名與關鍵字
+ * （繁中 / 英文 / 日文 / 韓文 / 泰文 / 印尼文 / 西班牙文 / 法文等皆通用），
+ * 僅在輸入過短的純通用名詞時智慧補充影視語境，確保全球片名檢索零死角。
  */
 @Service
 public class QueryExpander {
 
-    public enum DetectedLang {
-        ZH("ZH", "繁體中文", "恐怖電影"),
-        EN("EN", "English", "horror movie"),
-        JA("JA", "日本語", "ホラー映画"),
-        KO("KO", "한국어", "공포 영화");
-
-        private final String code;
-        private final String label;
-        private final String suffix;
-
-        DetectedLang(String code, String label, String suffix) {
-            this.code = code;
-            this.label = label;
-            this.suffix = suffix;
-        }
-
-        public String getCode() { return code; }
-        public String getLabel() { return label; }
-        public String getSuffix() { return suffix; }
-    }
-
     /**
-     * 自動偵測查詢字串的原生語言（韓文諺文 -> 日文假名 -> 中文漢字 -> 預設英文）
-     */
-    public DetectedLang detectLanguage(String input) {
-        String clean = sanitize(input);
-        boolean hasCjk = false;
-
-        for (int i = 0; i < clean.length(); i++) {
-            char ch = clean.charAt(i);
-            Character.UnicodeBlock block = Character.UnicodeBlock.of(ch);
-
-            // 1. 偵測韓文諺文 (Hangul)
-            if (block == Character.UnicodeBlock.HANGUL_SYLLABLES
-                || block == Character.UnicodeBlock.HANGUL_JAMO
-                || block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO) {
-                return DetectedLang.KO;
-            }
-
-            // 2. 偵測日文平假名 / 片假名 (Hiragana / Katakana)
-            if (block == Character.UnicodeBlock.HIRAGANA
-                || block == Character.UnicodeBlock.KATAKANA
-                || block == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS) {
-                return DetectedLang.JA;
-            }
-
-            // 3. 記錄是否包含中文漢字
-            if (block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
-                || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A) {
-                hasCjk = true;
-            }
-        }
-
-        return hasCjk ? DetectedLang.ZH : DetectedLang.EN;
-    }
-
-    /**
-     * 依偵測到的語言直接組裝原生檢索字串（不再硬塞翻譯詞）
+     * 產生送交搜尋引擎的原生查詢字串：
+     * 直接保留使用者輸入的完整語意；若僅輸入極短的單一漢字（如「船」），
+     * 才溫和補充中文電影語境，避免長片名或小語種被誤加錯誤後綴。
      */
     public String expandNative(String input) {
         String clean = sanitize(input);
         if (clean.isEmpty()) return "";
 
-        DetectedLang lang = detectLanguage(clean);
-        String lower = clean.toLowerCase();
+        // 若使用者已輸入多個詞（如 "Pengabdi Setan"、"El Orfanato"、"韓國 喪屍"），直接原字精準檢索
+        if (clean.contains(" ")) {
+            return clean;
+        }
 
-        return switch (lang) {
-            case ZH -> (lower.contains("恐怖") || lower.contains("鬼片")) ? clean + " 電影" : clean + " " + lang.getSuffix();
-            case JA -> (lower.contains("ホラー") || lower.contains("怖い")) ? clean + " 映画" : clean + " " + lang.getSuffix();
-            case KO -> (lower.contains("공포") || lower.contains("호러")) ? clean + " 영화" : clean + " " + lang.getSuffix();
-            case EN -> (lower.contains("horror") || lower.contains("scary")) ? clean + " movie" : clean + " " + lang.getSuffix();
-        };
+        // 若為單一純漢字詞且不含電影/恐怖字眼（例如「船」、「鏡子」），補充中文電影語境
+        if (clean.matches("^[\\u4E00-\\u9FFF]{1,3}$")
+            && !clean.contains("鬼") && !clean.contains("恐怖") && !clean.contains("電影")) {
+            return clean + " 恐怖電影";
+        }
+
+        // 其他任何語系的片名或關鍵字（如 ธี่หยด、파묘、呪怨、Martyrs），原封不動直接送出
+        return clean;
     }
 
     /**

@@ -51,8 +51,6 @@ public class SearchController {
 
             model.addAttribute("trees", trees);
             model.addAttribute("relativeKeywords", relativeKeywords);
-            model.addAttribute("detectedLangCode", searchEngine.getDetectedLangCode(trimmedQuery));
-            model.addAttribute("detectedLangLabel", searchEngine.getDetectedLangLabel(trimmedQuery));
             model.addAttribute("nativeQuery", searchEngine.getExpandedNative(trimmedQuery));
         }
 

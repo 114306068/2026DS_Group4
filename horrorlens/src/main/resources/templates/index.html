@@ -34,22 +34,18 @@
             position: relative;
         }
 
-        /* 復古電影標題字體 */
         .font-horror-title {
             font-family: 'Cinzel', 'Noto Serif TC', serif;
         }
 
-        /* 復古檔案室副標字體 */
         .font-typewriter {
             font-family: 'Courier Prime', 'Noto Serif TC', serif;
         }
 
-        /* 膠卷代碼與計分字體 */
         .font-reel-mono {
             font-family: 'Courier Prime', monospace;
         }
 
-        /* 關鍵字血光反紅標記 */
         .keyword-highlight {
             background-color: rgba(153, 27, 27, 0.38);
             color: #fca5a5;
@@ -59,7 +55,6 @@
             font-weight: 600;
         }
 
-        /* 全螢幕老舊膠卷顆粒雜訊層 (Film Grain) */
         .film-grain {
             position: fixed;
             inset: 0;
@@ -70,7 +65,6 @@
             animation: grainShift 0.4s steps(2) infinite;
         }
 
-        /* 四周深邃暗角 (Dark Vignette) */
         .screen-vignette {
             position: fixed;
             inset: 0;
@@ -85,7 +79,6 @@
             100% { transform: translate(1%, -1%); }
         }
 
-        /* 放映機微光閃爍動畫 */
         @keyframes projectorFlicker {
             0%, 19%, 21%, 23%, 25%, 54%, 56%, 100% {
                 opacity: 1;
@@ -109,7 +102,6 @@
             animation: projectorFlicker 6.5s infinite;
         }
 
-        /* 35mm 膠卷齒孔邊框條 */
         .filmstrip-bar {
             height: 22px;
             background-color: #050507;
@@ -129,7 +121,6 @@
             background-repeat: repeat-x;
         }
 
-        /* 血光搜尋框聚焦效果 */
         .horror-search-box {
             background: linear-gradient(145deg, #111116, #0a0a0d);
             border: 1px solid #2b1414;
@@ -142,7 +133,6 @@
             box-shadow: 0 0 28px rgba(185, 28, 28, 0.35), 0 10px 30px -10px rgba(0, 0, 0, 0.95);
         }
 
-        /* 膠卷底片結果卡片 */
         .reel-card {
             background: linear-gradient(180deg, #131318 0%, #0d0d11 100%);
             border: 1px solid #24242e;
@@ -157,7 +147,6 @@
             box-shadow: 0 12px 28px -8px rgba(185, 28, 28, 0.22);
         }
 
-        /* 膠卷捲動動畫 (Loading) */
         @keyframes spinReel {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
@@ -166,7 +155,6 @@
             animation: spinReel 2.2s linear infinite;
         }
 
-        /* 智慧分類篩選頁籤樣式 */
         .filter-pill {
             background: rgba(20, 20, 26, 0.85);
             border: 1px solid #292524;
@@ -185,7 +173,6 @@
             box-shadow: 0 4px 14px -2px rgba(220, 38, 38, 0.45);
         }
 
-        /* 懸停小提示氣泡 (Horror Tooltip) */
         .reel-tooltip {
             position: relative;
         }
@@ -211,7 +198,6 @@
             transition: opacity 0.18s ease, transform 0.18s ease;
             z-index: 60;
         }
-        /* 卡片內徽章靠左對齊，避免貼齊卡片左邊界被裁切 */
         .reel-card .reel-tooltip::after {
             left: 0;
             transform: translateX(0) translateY(4px);
@@ -225,7 +211,6 @@
             transform: translateX(0) translateY(0);
         }
 
-        /* 午夜特映 · 懸浮聚光燈海報牆樣式 */
         .poster-carousel {
             scrollbar-width: none;
             -ms-overflow-style: none;
@@ -247,7 +232,6 @@
             filter: brightness(0.62) saturate(0.75);
         }
 
-        /* 聚光燈焦點狀態 (Spotlight) */
         .poster-slide.is-spotlight {
             transform: scale(1.04) translateY(-8px);
             opacity: 1;
@@ -260,7 +244,6 @@
             z-index: 20;
         }
 
-        /* 頂部放映機聚光燈錐形光束 */
         .spotlight-beam {
             position: absolute;
             top: -12px;
@@ -277,7 +260,6 @@
             opacity: 1;
         }
 
-        /* 自訂捲軸 */
         ::-webkit-scrollbar {
             width: 8px;
         }
@@ -295,11 +277,9 @@
 </head>
 <body class="min-h-screen flex flex-col justify-between selection:bg-red-900 selection:text-white">
 
-    <!-- 視覺濾鏡層：膠卷顆粒與四周暗角 -->
     <div class="film-grain"></div>
     <div class="screen-vignette"></div>
 
-    <!-- 頂部 35mm 膠卷齒孔與片頭資訊 -->
     <header class="relative z-10">
         <div class="filmstrip-bar"></div>
         <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between text-xs font-reel-mono text-stone-500 border-b border-stone-900/80">
@@ -320,7 +300,6 @@
         </div>
     </header>
 
-    <!-- 使用者自訂 Tavily API Key 彈窗 -->
     <div id="apiModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="bg-[#111116] border border-red-900/60 rounded-2xl max-w-md w-full p-6 shadow-2xl shadow-red-950/60">
             <div class="flex items-center justify-between mb-3">
@@ -357,10 +336,8 @@
         </div>
     </div>
 
-    <!-- 主要內容區 -->
     <main class="relative z-10 flex-grow max-w-5xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
 
-        <!-- 品牌 Logo 與標語區（有搜尋結果時自動縮小為緊湊版型） -->
         <section th:classappend="${query != null && !query.isEmpty()} ? 'mb-8 text-left flex flex-col md:flex-row md:items-center md:justify-between gap-4' : 'max-w-3xl mx-auto my-8 sm:my-14 text-center'">
             <div>
                 <a href="/" class="inline-flex items-left gap-3 group">
@@ -379,7 +356,6 @@
                 </a>
             </div>
 
-            <!-- 僅在首頁顯示的引言說明 -->
             <p th:if="${query == null || query.isEmpty()}" class="font-typewriter max-w-xl mx-auto text-center mt-5 text-lg lg:text-lg text-stone-500 tracking-wider">
                 「燈光漸暗，膠卷開始轉動......。」
             </p>
@@ -389,7 +365,6 @@
             </p>
         </section>
 
-        <!-- 搜尋表單區 + Google 風格即時預測下拉選單 -->
         <section class="max-w-3xl mx-auto mb-8">
             <form id="searchForm" action="/" method="get" class="relative">
                 <input type="hidden" name="apiKey" id="hiddenApiKey">
@@ -402,12 +377,11 @@
                         type="text"
                         name="query"
                         th:value="${query}"
-                        placeholder="輸入片名、恐怖類型、導演或地區（例：咒、韓國 喪屍、邪教）..."
+                        placeholder="輸入任何語系的片名、恐怖類型、導演或地區（例：咒、ธี่หยด、파묘、Martyrs）..."
                         autocomplete="off"
                         required
                         class="w-full bg-transparent text-stone-100 placeholder-stone-500 text-sm sm:text-base px-2 py-2.5 focus:outline-none"
                     >
-                    <!-- 清除輸入按鈕 -->
                     <button
                         type="button"
                         id="clearBtn"
@@ -417,7 +391,6 @@
                     >
                         <i class="fa-solid fa-xmark"></i>
                     </button>
-                    <!-- 搜尋按鈕 -->
                     <button
                         type="submit"
                         class="bg-gradient-to-r from-red-900 via-red-800 to-red-900 hover:from-red-700 hover:to-red-800 text-stone-100 font-medium text-sm sm:text-base px-5 sm:px-7 py-2.5 sm:py-3 rounded-lg border border-red-600/40 shadow-lg shadow-red-950/60 transition-all flex items-center gap-2 shrink-0 cursor-pointer"
@@ -427,7 +400,6 @@
                     </button>
                 </div>
 
-                <!-- Google 風格即時預測延伸查詢下拉選單 (Autocomplete) -->
                 <div id="autocompleteDropdown"
                      class="hidden absolute left-0 right-0 mt-1.5 rounded-xl bg-[#111116] border border-red-900/60 shadow-2xl shadow-black/95 overflow-hidden z-30">
                     <div class="px-3.5 py-1.5 text-[10px] font-reel-mono text-stone-500 border-b border-stone-800/80 flex items-center justify-between">
@@ -438,7 +410,6 @@
                 </div>
             </form>
 
-            <!-- 報告精選快速檢索標籤 (Quick Reels) -->
             <div class="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
                 <span class="font-reel-mono text-stone-500 mr-1"><i class="fa-solid fa-clapperboard mr-1"></i>熱門片卷：</span>
                 <button type="button" onclick="SearchUIModule.submitQuery('咒 台灣 民俗 邪教')" class="px-3 py-1.5 rounded-full bg-stone-900/90 hover:bg-red-950/70 text-stone-300 hover:text-red-200 border border-stone-800 hover:border-red-800/70 transition-all cursor-pointer">
@@ -459,73 +430,58 @@
             </div>
         </section>
 
-        <!-- 放映機載入中動畫（按下搜尋後顯示） -->
         <div id="loadingOverlay" class="hidden my-12 text-center py-10 px-4 rounded-xl bg-stone-950/80 border border-red-950/60 max-w-xl mx-auto">
             <i class="fa-solid fa-compact-disc text-4xl text-red-600 spin-reel mb-4"></i>
             <p class="font-horror-title text-lg text-stone-200 tracking-wide">膠卷轉動中，影院片單讀取中...</p>
             <p class="font-reel-mono text-xs text-stone-400 mt-2">
-                偵測原生語系 ➔ 檢索影評與劇情檔案 ➔ 依恐懼指數排序
+                全語系原生檢索 ➔ 檢索影評與劇情檔案 ➔ 依恐懼指數排序
             </p>
         </div>
 
-        <!-- 查詢擴充與系統資訊列（自動偵測輸入語言並直接以該語言檢索） -->
+        <!-- 查詢資訊列（全語系通用原生直接檢索） -->
         <section th:if="${query != null && !query.isEmpty()}" class="mb-6 p-4 rounded-xl bg-stone-900/60 border border-stone-800/90 text-xs sm:text-sm">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-800/80">
                 <div class="flex items-center gap-2 text-stone-300">
-                    <i class="fa-solid fa-language text-red-500"></i>
-                    <span>多語系自動偵測檢索已啟動</span>
+                    <i class="fa-solid fa-globe text-red-500"></i>
+                    <span>全語系原生智能檢索已啟動</span>
                 </div>
                 <span class="font-reel-mono text-xs text-stone-400">
                     原始輸入：<strong class="text-red-400" th:text="${query}">關鍵字</strong>
                 </span>
             </div>
             <div class="mt-2.5 flex flex-wrap items-center gap-2.5 font-reel-mono text-xs text-stone-400">
-                <span class="bg-stone-950 px-2.5 py-1 rounded border border-red-900/50 inline-flex items-center gap-1.5">
-                    <span class="text-red-400 font-bold" th:text="${detectedLangCode != null ? detectedLangCode : 'ZH'}">ZH</span>
-                    <span class="text-stone-500" th:text="'(' + (${detectedLangLabel != null ? detectedLangLabel : '繁體中文'}) + ')'">(繁體中文)</span>
+                <span class="bg-stone-950 px-2.5 py-1 rounded border border-red-900/50 text-red-400 font-bold">
+                    NATIVE QUERY
                 </span>
                 <span class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800 inline-flex items-center gap-1.5 text-stone-200">
                     <i class="fa-solid fa-terminal text-[10px] text-amber-500"></i>
-                    <span th:text="${nativeQuery != null ? nativeQuery : query}">船 恐怖電影</span>
+                    <span th:text="${nativeQuery != null ? nativeQuery : query}">ธี่หยด</span>
                 </span>
             </div>
         </section>
 
         <!-- ==================== 搜尋結果區 ==================== -->
-        <!-- 情況 A：已接上後端 WebTree 結果 (trees) -->
         <section th:if="${trees != null && !trees.isEmpty()}" class="space-y-5">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-reel-mono text-stone-400 px-1">
-                <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（<span th:text="${aiReranked} ? '依 AI 相關度 × 恐怖指數混合排序' : '依恐怖指數排序'">依恐怖指數排序</span>）</span>
+                <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數排序）</span>
                 <span id="filterSummaryHint" class="text-stone-500">顯示全部分類</span>
             </div>
 
-            <!-- 智慧分類篩選膠卷列 (由 CategoryFilterModule 自動統計並綁定) -->
             <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
 
-            <!-- 逐筆渲染 WebTree 卡片（移除 overflow-hidden 避免懸停提示氣泡被裁切） -->
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
                      th:data-title="${tree.root.page.title}"
                      class="reel-card rounded-xl p-5 sm:p-6 relative">
-                <!-- 頂部底片編號、自動分類徽章與分數徽章 -->
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-2.5">
                     <div class="flex flex-wrap items-center gap-2 font-reel-mono text-xs text-stone-500">
                         <span class="px-2 py-0.5 rounded bg-red-950/60 text-red-400 border border-red-900/50 font-bold"
                               th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</span>
-                        <!-- 動態類型標籤槽位 -->
                         <span class="category-badge-slot"></span>
                         <span class="truncate max-w-[200px] sm:max-w-sm text-stone-400" th:text="${tree.root.page.url}">https://example.com</span>
                     </div>
 
                     <div class="flex items-center gap-2">
-                        <!-- AI 相關度徽章（有 AI 評分時才顯示） -->
-                        <div th:if="${tree.aiScore != null}" class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-amber-900/50 shadow-inner"
-                             title="由 Claude 依查詢語意評估的相關程度 (0–10)">
-                            <span class="font-reel-mono text-[11px] text-stone-400 uppercase"><i class="fa-solid fa-wand-magic-sparkles mr-1 text-amber-500/80"></i>AI 相關度</span>
-                            <span class="font-reel-mono text-base sm:text-lg font-bold text-amber-400"
-                                  th:text="${tree.aiScore} + '/10'">9/10</span>
-                        </div>
-                        <!-- TreeScore 總分徽章 -->
                         <div class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-red-900/50 shadow-inner">
                             <span class="font-reel-mono text-[11px] text-stone-400 uppercase">恐怖指數</span>
                             <span class="font-reel-mono text-base sm:text-lg font-bold text-red-500"
@@ -534,7 +490,6 @@
                     </div>
                 </div>
 
-                <!-- 網頁標題連結 -->
                 <h2 class="text-lg sm:text-xl font-bold text-stone-100 hover:text-red-400 transition-colors mb-2 leading-snug">
                     <a th:href="${tree.root.page.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2">
                         <span th:text="${tree.root.page.title}">電影標題範例</span>
@@ -542,18 +497,10 @@
                     </a>
                 </h2>
 
-                <!-- AI 評語 -->
-                <p th:if="${tree.aiReason != null && !tree.aiReason.isEmpty()}" class="text-xs text-amber-300/90 mb-2 flex items-start gap-1.5">
-                    <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-amber-500/80"></i>
-                    <span th:text="${tree.aiReason}">這篇是《屍速列車》的完整劇情解析</span>
-                </p>
-
-                <!-- 網頁摘要 -->
                 <p class="highlightable text-sm text-stone-300/90 leading-relaxed mb-4 line-clamp-3" th:text="${tree.root.page.snippet}">
                     這裡會顯示網頁摘要或系統自動擷取包含關鍵字的電影評論片段...
                 </p>
 
-                <!-- 延伸閱讀與關聯檔案展開按鈕 -->
                 <div class="pt-3 border-t border-stone-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-reel-mono">
                     <div class="flex items-center gap-4 text-stone-400">
                         <span>
@@ -562,7 +509,6 @@
                         </span>
                     </div>
 
-                    <!-- 展開/收合關聯頁面按鈕 -->
                     <button
                         th:if="${!tree.root.children.isEmpty()}"
                         type="button"
@@ -574,7 +520,6 @@
                     </button>
                 </div>
 
-                <!-- 可展開的延伸閱讀抽屜 -->
                 <div th:if="${!tree.root.children.isEmpty()}" th:id="'children-' + ${iterStat.index}" class="hidden mt-3 pl-4 border-l-2 border-red-900/60 space-y-2.5">
                     <div th:each="child : ${tree.root.children}" class="p-3 rounded-lg bg-stone-950/80 border border-stone-800/80 text-xs">
                         <div class="flex items-center justify-between gap-2 mb-1">
@@ -592,7 +537,6 @@
             </article>
         </section>
 
-        <!-- 情況 B：兼容舊版 Controller 的 results -->
         <section th:if="${(trees == null || trees.isEmpty()) && results != null && !results.isEmpty()}" class="space-y-4">
             <article th:each="entry, iterStat : ${results}" class="reel-card rounded-xl p-5">
                 <div class="font-reel-mono text-xs text-red-400 mb-1" th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</div>
@@ -603,17 +547,15 @@
             </article>
         </section>
 
-        <!-- 情況 C：查無結果時的恐怖風格提示 -->
         <section th:if="${query != null && !query.isEmpty() && (trees == null || trees.isEmpty()) && (results == null || results.isEmpty())}"
                  class="my-10 text-center p-8 rounded-2xl bg-stone-950/90 border border-red-950/70 max-w-xl mx-auto">
             <i class="fa-solid fa-ghost text-4xl text-red-700/80 mb-3"></i>
             <h3 class="font-horror-title text-xl font-bold text-stone-200 mb-2">膠卷一片漆黑……找不到相關恐怖片</h3>
             <p class="text-sm text-stone-400 mb-4">
-                沒有找到與「<span class="text-red-400" th:text="${query}"></span>」高度關聯的恐怖電影網頁，建議嘗試上方熱門片卷或輸入英文片名。
+                沒有找到與「<span class="text-red-400" th:text="${query}"></span>」高度關聯的恐怖電影網頁，建議嘗試上方熱門片卷或輸入片名。
             </p>
         </section>
 
-        <!-- ==================== Stage 4：其他人也搜尋了以下項目（2 欄式推薦卡片） ==================== -->
         <section th:if="${query != null && !query.isEmpty() && relativeKeywords != null && !relativeKeywords.isEmpty()}"
                  class="mt-10 pt-7 border-t border-stone-800/80">
             <div class="flex items-center justify-between mb-4">
@@ -635,7 +577,6 @@
             </div>
         </section>
 
-        <!-- 午夜特映 · 35mm 懸浮光束海報牆（置於三大特色上方，未搜尋時顯示） -->
         <section th:if="${query == null || query.isEmpty()}" class="mt-14 relative select-none">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-6 border-b border-stone-900 pb-3">
                 <div class="flex items-center gap-2.5">
@@ -659,12 +600,10 @@
                 </div>
             </div>
 
-            <!-- 左右滑動海報牆軌道 -->
             <div class="relative">
                 <div id="posterCarousel"
                      class="poster-carousel flex items-center gap-5 sm:gap-7 overflow-x-auto py-8 px-12 sm:px-28 snap-x snap-mandatory scroll-smooth cursor-ew-resize">
 
-                    <!-- 海報 1：《咒》 -->
                     <a href="https://www.netflix.com/tw/title/81599888" target="_blank" rel="noopener noreferrer"
                        data-poster-index="0"
                        class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1d0a0a] via-[#0e0a0c] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -687,7 +626,6 @@
                         </div>
                     </a>
 
-                    <!-- 海報 2：《厲陰宅》 -->
                     <a href="https://www.netflix.com/tw/title/70251894?source=35&fromWatch=true" target="_blank" rel="noopener noreferrer"
                        data-poster-index="1"
                        class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1a110b] via-[#0c0b0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -710,7 +648,6 @@
                         </div>
                     </a>
 
-                    <!-- 海報 3：《仲夏魘》（預設居中聚光燈片單） -->
                     <a href="https://hamivideo.hinet.net/product/95437.do?cs=2" target="_blank" rel="noopener noreferrer"
                        data-poster-index="2"
                        class="poster-slide is-spotlight snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1a160a] via-[#0d0c0a] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -733,7 +670,6 @@
                         </div>
                     </a>
 
-                    <!-- 海報 4：《屍速列車》 -->
                     <a href="https://www.myvideo.net.tw/details/0/316326" target="_blank" rel="noopener noreferrer"
                        data-poster-index="3"
                        class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#170a10] via-[#0c0b0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -756,7 +692,6 @@
                         </div>
                     </a>
 
-                    <!-- 海報 5：《破墓》 -->
                     <a href="https://hamivideo.hinet.net/product/326952.do?cs=2" target="_blank" rel="noopener noreferrer"
                        data-poster-index="4"
                        class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#0b1514] via-[#0b0c0e] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -779,7 +714,6 @@
                         </div>
                     </a>
 
-                    <!-- 海報 6：《鬼店》 -->
                     <a href="https://www.netflix.com/tw/title/959008" target="_blank" rel="noopener noreferrer"
                        data-poster-index="5"
                        class="poster-slide snap-center shrink-0 w-56 sm:w-64 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-b from-[#1b0b0b] via-[#0e0b0d] to-[#070709] border border-stone-800 p-5 flex flex-col justify-between relative group">
@@ -804,7 +738,6 @@
 
                 </div>
 
-                <!-- 底部膠卷聚光燈指示點 -->
                 <div id="posterDots" class="flex items-center justify-center gap-2 mt-1">
                     <button type="button" onclick="focusPosterByIndex(0)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 1"></button>
                     <button type="button" onclick="focusPosterByIndex(1)" class="w-2.5 h-1.5 rounded-full bg-stone-700 transition-all cursor-pointer" aria-label="切換至海報 2"></button>
@@ -816,15 +749,14 @@
             </div>
         </section>
 
-        <!-- 首頁特色說明卡片（僅在未搜尋時顯示） -->
         <section th:if="${query == null || query.isEmpty()}" class="mt-14 grid grid-cols-1 md:grid-cols-3 gap-5">
             <div class="p-5 rounded-xl bg-stone-900/40 border border-stone-800/80 hover:border-red-900/50 transition-colors">
                 <div class="w-9 h-9 rounded-lg bg-red-950/60 border border-red-900/50 flex items-center justify-center text-red-500 mb-3">
-                    <i class="fa-solid fa-language"></i>
+                    <i class="fa-solid fa-globe"></i>
                 </div>
-                <h3 class="font-bold text-stone-200 text-base mb-1.5">多語系原生自動偵測</h3>
+                <h3 class="font-bold text-stone-200 text-base mb-1.5">全語系原生直接檢索</h3>
                 <p class="text-xs text-stone-400 leading-relaxed">
-                    支援繁體中文、英文、日文與韓文直接檢索，自動辨識語言並鎖定在地影視與影評資源。
+                    無論輸入繁中、英文、日文、韓文、泰文或歐洲語系片名，直接以原生字詞精準檢索全球影視資料。
                 </p>
             </div>
 
@@ -851,7 +783,6 @@
 
     </main>
 
-    <!-- 底部 35mm 膠卷齒孔與版權資訊 -->
     <footer class="relative z-10 mt-12">
         <div class="max-w-6xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs font-reel-mono text-stone-500 border-t border-stone-900/80">
             <div>
@@ -864,11 +795,7 @@
         <div class="filmstrip-bar"></div>
     </footer>
 
-    <!-- ==================== 模組化前端腳本 ==================== -->
     <script>
-        /**
-         * 模組 1：搜尋狀態與表單控制 (SearchUIModule)
-         */
         const SearchUIModule = (() => {
             const searchInput = document.getElementById('searchInput');
             const clearBtn = document.getElementById('clearBtn');
@@ -925,9 +852,6 @@
             return { init, clearSearch, submitQuery, getQuery: () => (searchInput ? searchInput.value.trim() : '') };
         })();
 
-        /**
-         * 模組 2：自訂 API Key 管理 (ApiKeyModule)
-         */
         const ApiKeyModule = (() => {
             const STORAGE_KEY = 'horrorlens_custom_tavily_key';
 
@@ -981,9 +905,6 @@
             return { syncToForm, openModal, closeModal, save, clear, cleanUrlParam };
         })();
 
-        /**
-         * 模組 3：Google 風格即時下拉預測建議 (AutocompleteModule)
-         */
         const AutocompleteModule = (() => {
             const FALLBACK_POOL = [
                 "咒 台灣 民俗 邪教", "咒 大黑佛母 劇情解析", "韓國 喪屍 屍速列車",
@@ -1043,7 +964,6 @@
                             return;
                         }
                     } catch (_) {
-                        // 後端離線時自動啟用本地備援
                     }
                     const local = FALLBACK_POOL.filter(item => item.toLowerCase().includes(q.toLowerCase()));
                     local.push(`${q} 恐怖電影推薦`, `${q} 影評解析`);
@@ -1061,9 +981,6 @@
             return { init, onInput, hide };
         })();
 
-        /**
-         * 模組 4：關鍵字血光反紅高亮 (HighlightModule)
-         */
         const HighlightModule = (() => {
             const STOP_WORDS = new Set([
                 'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with',
@@ -1097,13 +1014,9 @@
             return { apply };
         })();
 
-        /**
-         * 模組 4.5：搜尋結果智慧語意分類與篩選列 (CategoryFilterModule)
-         * 依網域與標題自動標註「正版串流 / 深度影評 / 電影百科 / 片單情報 / 其他資源」
-         */
         const CategoryFilterModule = (() => {
             const CATEGORIES = {
-                all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數與 AI 混合排序的搜尋結果' },
+                all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數排序的搜尋結果' },
                 streaming: { label: '正版串流', icon: 'fa-tv',          badgeClass: 'bg-emerald-950/75 text-emerald-300 border-emerald-700/60', tip: 'Netflix、Disney+、HamiVideo、MyVideo 等合法串流平台' },
                 review:    { label: '深度影評', icon: 'fa-pen-nib',     badgeClass: 'bg-amber-950/75 text-amber-300 border-amber-700/60', tip: '無雷/有雷影評、結局彩蛋解析與影迷觀後感' },
                 wiki:      { label: '電影百科', icon: 'fa-book-open',   badgeClass: 'bg-sky-950/75 text-sky-300 border-sky-700/60', tip: 'IMDb、維基百科、開眼電影網等演員與劇情檔案' },
@@ -1137,10 +1050,8 @@
             }
 
             let cards = [];
-            let currentFilter = 'all';
 
             function applyFilter(catKey) {
-                currentFilter = catKey;
                 let visibleCount = 0;
 
                 cards.forEach(card => {
@@ -1186,7 +1097,6 @@
                     }
                 });
 
-                // 只顯示數量大於 0 的分類頁籤（全部永遠顯示）
                 const order = ['all', 'streaming', 'review', 'wiki', 'list', 'other'];
                 bar.innerHTML = order
                     .filter(key => key === 'all' || counts[key] > 0)
@@ -1210,9 +1120,6 @@
             return { init, applyFilter };
         })();
 
-        /**
-         * 模組 5：午夜特映懸浮聚光燈海報牆 (PosterCarouselModule)
-         */
         const PosterCarouselModule = (() => {
             let activeIdx = 2;
 
@@ -1331,7 +1238,6 @@
             return { init, focusByIndex, shift };
         })();
 
-        // 保留既有 HTML onclick 屬性相容介面
         const openApiModal = () => ApiKeyModule.openModal();
         const closeApiModal = () => ApiKeyModule.closeModal();
         const saveApiKey = () => ApiKeyModule.save();

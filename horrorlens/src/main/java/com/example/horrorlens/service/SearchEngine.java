@@ -66,11 +66,11 @@ public class SearchEngine {
             return List.of();
         }
 
-        // 1. 自動偵測輸入語言並產生原生查詢字串 (QueryExpander)
+        // 1. 產生全語系通用原生查詢字串 (QueryExpander)
         String nativeQuery = queryExpander.expandNative(rawQuery);
         List<String> scoringTerms = queryExpander.extractScoringTerms(rawQuery);
 
-        // 2. 直接以偵測到的語言送出檢索取得前 10 筆高關聯結果 (TavilyQuery)
+        // 2. 直接以原生查詢字串送出檢索取得前 10 筆高關聯結果 (TavilyQuery)
         List<WebPage> mergedPages = tavilyQuery.query(nativeQuery, 10, customApiKey);
 
         // 3. 平行抓取每個網頁 HTML、解析內文與子連結並建置 WebTree
@@ -79,16 +79,8 @@ public class SearchEngine {
         // 4. 使用最大堆積 (PriorityQueue) 排序 (Ranker)
         List<WebTree> ranked = ranker.rank(trees);
 
-        // 5. 若有設定 Anthropic API Key，請 Claude 依語意相關程度做混合重新排序
+        // 5. 交由後端重排管線處理（無金鑰時自動保持規則排序）
         return aiReranker.rerank(rawQuery, ranked);
-    }
-
-    public String getDetectedLangCode(String rawQuery) {
-        return queryExpander.detectLanguage(rawQuery).getCode();
-    }
-
-    public String getDetectedLangLabel(String rawQuery) {
-        return queryExpander.detectLanguage(rawQuery).getLabel();
     }
 
     public String getExpandedNative(String rawQuery) {
@@ -102,6 +94,11 @@ public class SearchEngine {
         List<CompletableFuture<WebTree>> futures = pages.stream()
             .map(rootPage -> CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
+
+                // 先清理 Tavily 原始摘要中的 Markdown # 標題符號
+                if (rootPage.getSnippet() != null) {
+                    rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
+                }
 
                 // 抓取主網頁 HTML 並補充內文與 Meta Description
                 Document rootDoc = htmlHandler.fetch(rootPage.getUrl());
@@ -118,8 +115,9 @@ public class SearchEngine {
                     if (rootPage.getSnippet().length() < 40) {
                         String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
                         if (!fallback.isEmpty()) {
+                            String cleanedFallback = cleanSnippetText(fallback);
                             rootPage.setSnippet(
-                                fallback.length() > 180 ? fallback.substring(0, 180) + "..." : fallback
+                                cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
                             );
                         }
                     }
@@ -162,5 +160,15 @@ public class SearchEngine {
             .map(CompletableFuture::join)
             .filter(Objects::nonNull)
             .toList();
+    }
+
+    /**
+     * 清理摘要中的 Markdown 標題井號 (#) 與多餘空白，提升閱讀質感
+     */
+    private String cleanSnippetText(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("(^|\\s)#+\\s*", " ")
+                  .replaceAll("\\s+", " ")
+                  .trim();
     }
 }
