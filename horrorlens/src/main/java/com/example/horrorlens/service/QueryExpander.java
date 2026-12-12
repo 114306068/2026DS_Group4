@@ -225,6 +225,13 @@ public class QueryExpander {
 
     private String sanitize(String input) {
         if (input == null) return "";
-        return input.replace("《", " ").replace("》", " ").replace("\"", " ").trim().replaceAll("\\s+", " ");
+        // 清洗程式碼與標記符號（防止 XSS 或 Java/JS 程式碼片段被當成查詢），並限制最大長度為 50 字元
+        String cleaned = input.replaceAll("[《》\"'<>{}\\[\\]();=\\\\/|]", " ")
+                              .trim()
+                              .replaceAll("\\s+", " ");
+        if (cleaned.length() > 50) {
+            cleaned = cleaned.substring(0, 50).trim();
+        }
+        return cleaned;
     }
 }

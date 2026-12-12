@@ -134,8 +134,10 @@ public class WebPage {
             this.score = 0.0;
             return 0.0;
         }
+        // 若網頁完全不具備任何「電影/影視」或「恐怖/驚悚」語境（如高中數學微積分教學、早餐食譜），直接歸零淘汰
         if ((filmScore + horrorScore) <= 0.0) {
-            rawTotal *= 0.35;
+            this.score = 0.0;
+            return 0.0;
         }
 
         this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);
