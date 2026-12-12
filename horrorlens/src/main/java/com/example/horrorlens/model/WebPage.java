@@ -10,8 +10,7 @@ import java.util.regex.Pattern;
  * 網頁節點資料與計分模型 (WebPage)：
  * 1. 正版串流平台與權威影視百科享有正向加分，穩居搜尋結果前排。
  * 2. 社群與影音平台（YouTube、Instagram、Threads、TikTok）適度節制權重，避免 hashtag 洗版。
- * 3. 支援「華語圈親和加分 (applyChineseAffinityBoost)」，當使用者以英文專有名詞查詢時，
- *    優先將繁體中文影評與片源推升至前排。
+ * 3. 嚴格執行「核心查詢命中」與「恐怖/影視平台語境門檻」，徹底過濾高中數學微積分、食譜等離題網頁。
  */
 public class WebPage {
 
@@ -129,13 +128,16 @@ public class WebPage {
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
         double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment;
 
-        // 若完全沒有命中使用者輸入的任何核心關鍵字，直接歸零淘汰，絕不讓「恐怖電影維基百科」等泛用詞充數
+        // 門檻 1：完全沒有命中使用者輸入的核心詞，直接淘汰
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
             this.score = 0.0;
             return 0.0;
         }
-        // 若網頁完全不具備任何「電影/影視」或「恐怖/驚悚」語境（如高中數學微積分教學、早餐食譜），直接歸零淘汰
-        if ((filmScore + horrorScore) <= 0.0) {
+
+        // 門檻 2：必須具備「恐怖語境 (horrorScore > 0)」，或是明確屬於正版串流/權威影視網域（保留一般電影降級結果），
+        // 避免教育網站或食譜網頁因頁尾包含「推薦」二字而混入
+        boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
+        if (horrorScore <= 0.0 && !isVerifiedMovieDomain) {
             this.score = 0.0;
             return 0.0;
         }
@@ -144,10 +146,6 @@ public class WebPage {
         return this.score;
     }
 
-    /**
-     * 當使用者以英文專有名詞查詢時，若網頁標題或摘要含有中文字元，給予華語圈親和加分，
-     * 讓台灣／繁體中文影評與片源自然排在大部分前排位置。
-     */
     public void applyChineseAffinityBoost() {
         if (this.score <= 0.0) return;
         String combined = (this.title != null ? this.title : "") + " " + (this.snippet != null ? this.snippet : "");
