@@ -113,6 +113,12 @@ public class QueryExpander {
             return buildDetectedResult(scriptHint, clean, searchSubject);
         }
 
+        // 單一純拉丁單字（如 twice, alien, smile, saw）缺乏上下文易被 N-gram 誤判為法文/德文，
+        // 直接視為英文/國際專有名詞，啟動「華語優先 + 國際英文」雙軌檢索
+        if (clean.matches("^[A-Za-z0-9-]+$")) {
+            return buildDetectedResult(Language.ENGLISH, clean, searchSubject);
+        }
+
         SortedMap<Language, Double> confidences = detector.computeLanguageConfidenceValues(clean);
         if (!confidences.isEmpty()) {
             Language topLang = confidences.firstKey();
