@@ -225,10 +225,16 @@ public class QueryExpander {
 
     private String sanitize(String input) {
         if (input == null) return "";
-        // 清洗程式碼與標記符號（防止 XSS 或 Java/JS 程式碼片段被當成查詢），並限制最大長度為 50 字元
-        String cleaned = input.replaceAll("[《》\"'<>{}\\[\\]();=\\\\/|]", " ")
+        // 1. 保留英文字母之間的單一連字號 (如 Spider-Man, Ju-on)，其餘所有標點、破折號、雜訊符號全數清洗為空白，
+        //    防止 "飛----機" 的 "--" 被搜尋引擎當成排除運算子 (NOT)
+        String cleaned = input.replaceAll("(?<![A-Za-z])-|-(?![A-Za-z])", " ")
+                              .replaceAll("[^\\p{L}\\p{N}\\s-]", " ")
                               .trim()
                               .replaceAll("\\s+", " ");
+        // 2. 若單一中文字被符號拆開（例如 "飛----機" -> "飛 機"），自動合併還原為 "飛機"
+        if (cleaned.matches("^[\\u4E00-\\u9FFF](\\s+[\\u4E00-\\u9FFF]){1,5}$")) {
+            cleaned = cleaned.replaceAll("\\s+", "");
+        }
         if (cleaned.length() > 50) {
             cleaned = cleaned.substring(0, 50).trim();
         }
