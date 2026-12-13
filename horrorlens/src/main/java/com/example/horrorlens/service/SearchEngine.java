@@ -18,11 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 搜尋引擎核心協調模組 (SearchEngine)：
- * 1. 若為英文專有名詞輸入（如 IVE、A24），並行發送「華語主檢索 (10 篇)」與「國際權威檢索 (6 篇)」，
- *    讓華語圈使用者能以中文內容為主、國際權威為輔。
- * 2. 若為其他語系（韓、日、泰、印尼、西、法等），直接以原生語系抓取 15 篇。
- * 3. 若找不到純恐怖片，自動觸發「一般電影/影視降級補救 (Graceful Movie Fallback)」。
+ * 搜尋引擎核心協調模組 (SearchEngine)
  */
 @Service
 public class SearchEngine {
@@ -69,13 +65,16 @@ public class SearchEngine {
         }
 
         QueryExpander.DetectedQuery detected = queryExpander.detectAndExpand(rawQuery);
+        if (detected.expandedQuery() == null || detected.expandedQuery().isEmpty()) {
+            return List.of();
+        }
+
         List<String> scoringTerms = queryExpander.extractScoringTerms(rawQuery);
         boolean isEnglishInput = "EN".equals(detected.langCode()) || "EN/ZH".equals(detected.langCode());
 
         Map<String, WebPage> mergedPages = new LinkedHashMap<>();
 
         if (detected.zhCompanionQuery() != null && !detected.zhCompanionQuery().isEmpty()) {
-            // 英文專有名詞輸入：華語圈內容抓 10 篇 + 國際英文內容抓 6 篇，並行請求並交錯去重
             CompletableFuture<List<WebPage>> zhFuture = CompletableFuture.supplyAsync(
                 () -> tavilyQuery.query(detected.zhCompanionQuery(), 10, customApiKey), crawlerPool
             );
@@ -83,12 +82,19 @@ public class SearchEngine {
                 () -> tavilyQuery.query(detected.expandedQuery(), 6, customApiKey), crawlerPool
             );
 
-            List<WebPage> zhList = zhFuture.join();
-            List<WebPage> enList = enFuture.join();
-            for (WebPage p : zhList) mergedPages.putIfAbsent(p.getUrl(), p);
-            for (WebPage p : enList) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+        } else if (detected.intentTargetQuery() != null && !detected.intentTargetQuery().isEmpty()) {
+            CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
+                () -> tavilyQuery.query(detected.expandedQuery(), 12, customApiKey), crawlerPool
+            );
+            CompletableFuture<List<WebPage>> streamFuture = CompletableFuture.supplyAsync(
+                () -> tavilyQuery.query(detected.intentTargetQuery(), 5, customApiKey), crawlerPool
+            );
+
+            for (WebPage p : streamFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else {
-            // 繁中、韓、日、泰、印尼、西、法等原生語系：直接抓取前 15 筆
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 15, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
         }
@@ -96,26 +102,14 @@ public class SearchEngine {
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        // 智慧降級補救：若純恐怖電影結果太少或最高分低於門檻，自動補搜「一般電影/影視」語境
-        double topScore = ranked.isEmpty() ? 0.0 : ranked.get(0).getScore();
-        if (ranked.size() < 5 || topScore < MIN_SATISFACTORY_SCORE) {
+        boolean needsFallback = ranked.isEmpty() || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
+        if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
             List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 10, customApiKey);
-            Map<String, WebPage> deduplicated = new LinkedHashMap<>();
             for (WebPage p : fallbackPages) {
-                deduplicated.putIfAbsent(p.getUrl(), p);
+                mergedPages.putIfAbsent(p.getUrl(), p);
             }
-            for (WebTree existing : ranked) {
-                deduplicated.remove(existing.getRoot().getPage().getUrl());
-            }
-
-            if (!deduplicated.isEmpty()) {
-                List<WebTree> fallbackTrees = buildWebTreesParallel(
-                    new ArrayList<>(deduplicated.values()), scoringTerms, isEnglishInput
-                );
-                List<WebTree> combined = new ArrayList<>(ranked);
-                combined.addAll(fallbackTrees);
-                ranked = ranker.rank(combined);
-            }
+            trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
+            ranked = ranker.rank(trees);
         }
 
         if (ranked.size() > 15) {

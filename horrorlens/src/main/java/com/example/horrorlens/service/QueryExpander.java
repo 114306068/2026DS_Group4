@@ -14,10 +14,7 @@ import java.util.Set;
 import java.util.SortedMap;
 
 /**
- * Lingua 全語系自動偵測與原生檢索擴充模組 (QueryExpander)：
- * 1. 非英文語系（如韓文 파묘、泰文 ธี่หยด、印尼文 Pengabdi Setan、繁中 咒）：直接以原生語系檢索。
- * 2. 英文輸入（如 IVE、A24、Stephen King）：考量華語圈使用者習慣輸入英文專有名詞但偏好閱讀中文情報，
- *    自動產生「華語主檢索 ("IVE" 恐怖電影)」+「國際權威檢索 ("IVE" horror movie)」雙軌查詢！
+ * Lingua 全語系自動偵測與原生檢索擴充模組 (QueryExpander)
  */
 @Service
 public class QueryExpander {
@@ -29,7 +26,8 @@ public class QueryExpander {
         String langLabel,
         String expandedQuery,
         String zhCompanionQuery,
-        String movieFallbackQuery
+        String movieFallbackQuery,
+        String intentTargetQuery
     ) {}
 
     private static final Map<Language, String> LANG_LABELS = Map.ofEntries(
@@ -103,7 +101,7 @@ public class QueryExpander {
     public DetectedQuery detectAndExpand(String input) {
         String clean = sanitize(input);
         if (clean.isEmpty()) {
-            return new DetectedQuery("AUTO", "Universal", "", "", "");
+            return new DetectedQuery("AUTO", "Universal", "", "", "", "");
         }
 
         String searchSubject = formatExactEntityIfShortLatin(clean);
@@ -113,8 +111,6 @@ public class QueryExpander {
             return buildDetectedResult(scriptHint, clean, searchSubject);
         }
 
-        // 單一純拉丁單字（如 twice, alien, smile, saw）缺乏上下文易被 N-gram 誤判為法文/德文，
-        // 直接視為英文/國際專有名詞，啟動「華語優先 + 國際英文」雙軌檢索
         if (clean.matches("^[A-Za-z0-9-]+$")) {
             return buildDetectedResult(Language.ENGLISH, clean, searchSubject);
         }
@@ -129,13 +125,13 @@ public class QueryExpander {
             }
         }
 
-        // 若為未知或極短拉丁專有名詞，預設採「華語優先 + 國際英文」雙軌檢索
         return new DetectedQuery(
             "EN/ZH",
             "英文專有名詞 · 華語優先",
             searchSubject + " horror movie",
             searchSubject + " 恐怖電影",
-            searchSubject + " 電影"
+            searchSubject + " 電影",
+            buildIntentTargetQuery(clean)
         );
     }
 
@@ -167,18 +163,29 @@ public class QueryExpander {
             ? searchSubject
             : searchSubject + " " + horrorSuffix;
 
-        // 針對華語圈使用者輸入英文專有名詞（如 IVE、A24、Stephen King），自動附加繁中伴隨查詢
         String zhCompanion = (lang == Language.ENGLISH)
             ? (alreadyHasHorrorContext(rawClean, "恐怖") ? searchSubject : searchSubject + " 恐怖電影")
             : "";
 
+        String intentTargetQuery = buildIntentTargetQuery(rawClean);
         String movieFallback = searchSubject + " " + movieSuffix;
 
-        return new DetectedQuery(code, label, horrorQuery, zhCompanion, movieFallback);
+        return new DetectedQuery(code, label, horrorQuery, zhCompanion, movieFallback, intentTargetQuery);
+    }
+
+    private String buildIntentTargetQuery(String rawClean) {
+        String lower = rawClean.toLowerCase();
+        boolean isWatchIntent = lower.contains("線上看") || lower.contains("哪裡看")
+            || lower.contains("串流") || lower.contains("watch");
+        if (!isWatchIntent) {
+            return "";
+        }
+        String coreTitle = rawClean.replaceAll("(?i)(線上看|哪裡看|哪里看|串流|正版|片源|watch|streaming)", "").trim();
+        if (coreTitle.isEmpty()) return "";
+        return coreTitle + " (site:netflix.com OR site:hamivideo.hinet.net OR site:myvideo.net.tw OR site:disneyplus.com OR site:video.friday.tw)";
     }
 
     private String formatExactEntityIfShortLatin(String text) {
-        // 針對純英文字母專有名詞（如 IVE、TWICE、BTS、A24）加上精準引號，避免搜尋引擎忽略專有名詞只搜後綴
         if (text.matches("^[A-Za-z0-9]{2,10}$")) {
             return "\"" + text + "\"";
         }
@@ -221,8 +228,6 @@ public class QueryExpander {
             || lower.contains("horor")
             || lower.contains("terror")
             || lower.contains("horreur")
-            // 若使用者已明確指定「線上看 / 哪裡看 / 介紹 / 影評 / 劇情 / 維基」等具體意圖詞，
-            // 直接保留原詞檢索，避免硬加「恐怖電影」導致漏掉 Netflix 官方片單或維基百科
             || lower.contains("線上看")
             || lower.contains("哪裡看")
             || lower.contains("串流")
@@ -239,12 +244,9 @@ public class QueryExpander {
     private String sanitize(String input) {
         if (input == null) return "";
         String trimmed = input.trim();
-        // 偵測並直接封殺程式碼貼上與注入語法 (Java/JS/HTML/SQL)，避免認證題庫誤判為恐怖片
         if (trimmed.matches("(?i).*(\\{.*\\}|;|</?script|public\\s+static|void\\s+main|function\\s*\\(|select\\s+.+\\s+from).*")) {
             return "";
         }
-        // 1. 保留英文字母之間的單一連字號 (如 Spider-Man, Ju-on)，其餘所有標點、破折號、雜訊符號全數清洗為空白，
-        //    防止 "飛----機" 的 "--" 被搜尋引擎當成排除運算子 (NOT)
         String cleaned = trimmed.replaceAll("(?<![A-Za-z])-|-(?![A-Za-z])", " ")
                                 .replaceAll("[^\\p{L}\\p{N}\\s-]", " ")
                                 .trim()

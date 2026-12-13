@@ -17,8 +17,10 @@ import java.util.regex.Pattern;
 
 /**
  * Stage 4 獨立模組 (RelativeKeywordExtractor)：
- * 從排名前 N 名的高分 WebTree 標題與內文中統計高頻實體與領域關鍵字，
- * 自動組裝出類似 Google「其他人也搜尋了以下項目」的關聯推薦查詢詞組（支援中英日韓泰等多語系）。
+ * 無需事先寫死電影字典！自動從高分網頁標題與內文中動態萃取：
+ * 1. 書名號《片名》與引號「專有名詞」（如演員、導演、民俗禁忌名稱）
+ * 2. 網頁內文高頻出現的觀眾延伸意圖（串流平台、真實事件、結局、續集等）
+ * 3. 領域關鍵字庫高頻實體
  */
 @Service
 public class RelativeKeywordExtractor {
@@ -27,8 +29,13 @@ public class RelativeKeywordExtractor {
     private static final int TITLE_WEIGHT = 3;
     private static final int BODY_WEIGHT = 1;
     private static final Pattern BOOK_TITLE_PATTERN = Pattern.compile("《([^》]{1,12})》");
+    private static final Pattern QUOTED_ENTITY_PATTERN = Pattern.compile("「([\\u4E00-\\u9FFFA-Za-z0-9]{2,8})」");
 
-    // 過濾各國通用「電影 / 恐怖 / 推薦」泛用詞，避免推薦出無意義的重複詞組
+    private static final List<String> INTENT_ENTITIES = List.of(
+        "Netflix", "Disney+", "HamiVideo", "MyVideo",
+        "真實事件", "劇情解析", "結局", "彩蛋", "預告片", "刪減片段", "續集", "演員"
+    );
+
     private static final Set<String> STOP_WORDS = Set.of(
         "電影", "恐怖", "恐怖電影", "驚悚", "影評", "劇情", "推薦", "線上看", "完整版",
         "解析", "心得", "預告", "片單", "免費", "維基百科", "wikipedia", "movie", "movies",
@@ -78,7 +85,18 @@ public class RelativeKeywordExtractor {
         String body = (page.getContent() != null && !page.getContent().isEmpty())
             ? page.getContent()
             : (page.getSnippet() != null ? page.getSnippet() : "");
+        String combined = title + " " + body;
 
+        // 1. 統計網頁實際提及的觀眾高頻延伸意圖（例如 Netflix、真實事件、結局、預告片）
+        for (String intentTerm : INTENT_ENTITIES) {
+            if (excluded.contains(intentTerm.toLowerCase())) continue;
+            int count = page.countKeyword(combined, intentTerm);
+            if (count > 0) {
+                freqMap.merge(intentTerm, Math.min(count, 4) * 2, Integer::sum);
+            }
+        }
+
+        // 2. 統計領域關鍵字庫高頻實體
         for (Keyword kw : keywordList.getKeywords()) {
             if (kw.getCategory() != Keyword.Category.HORROR) continue;
             String term = kw.getName();
@@ -91,11 +109,21 @@ public class RelativeKeywordExtractor {
             }
         }
 
-        Matcher matcher = BOOK_TITLE_PATTERN.matcher(title + " " + body);
+        // 3. 擷取內文出現的其他相關電影書名號《片名》
+        Matcher matcher = BOOK_TITLE_PATTERN.matcher(combined);
         while (matcher.find()) {
             String movieTitle = matcher.group(1).trim();
             if (movieTitle.length() >= 1 && !excluded.contains(movieTitle.toLowerCase())) {
                 freqMap.merge("《" + movieTitle + "》", TITLE_WEIGHT, Integer::sum);
+            }
+        }
+
+        // 4. 動態擷取引號「專有名詞」（如任何新片獨特的禁忌詞、神明名、角色名、導演名，無需事先寫死）
+        Matcher quoteMatcher = QUOTED_ENTITY_PATTERN.matcher(combined);
+        while (quoteMatcher.find()) {
+            String entity = quoteMatcher.group(1).trim();
+            if (entity.length() >= 2 && !excluded.contains(entity.toLowerCase())) {
+                freqMap.merge(entity, 2, Integer::sum);
             }
         }
     }
