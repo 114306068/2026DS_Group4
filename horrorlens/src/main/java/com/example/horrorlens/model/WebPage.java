@@ -172,6 +172,44 @@ public class WebPage {
     }
 
     /**
+     * 子網頁獨立計分（用於主網頁延伸抓回的同站相關文章）：
+     * 依真實抓取的子網頁標題與內文計算影視/恐怖關聯度，供 WebTree 的 PriorityQueue 排序
+     */
+    public double computeSubPageScore(KeywordList keywordList) {
+        String safeTitle = this.title != null ? this.title : "";
+        String safeBody = (this.content != null && !this.content.isEmpty())
+            ? this.content
+            : (this.snippet != null ? this.snippet : "");
+
+        if (safeTitle.isBlank()) {
+            this.score = 0.0;
+            return 0.0;
+        }
+
+        double domainAdj = computeDomainAndSourceAdjustment(safeTitle);
+        if (domainAdj <= -25.0) {
+            this.score = 0.0;
+            return 0.0;
+        }
+
+        double subTotal = 12.0 + Math.max(0.0, domainAdj);
+        for (Keyword kw : keywordList.getKeywords()) {
+            int titleMatches = Math.min(countKeyword(safeTitle, kw.getName()), 3);
+            int bodyMatches = Math.min(countKeyword(safeBody, kw.getName()), 5);
+            if (titleMatches == 0 && bodyMatches == 0) continue;
+
+            switch (kw.getCategory()) {
+                case FILM -> subTotal += (titleMatches * 4.0 + bodyMatches * 1.5) * kw.getWeight();
+                case HORROR, ENTITY -> subTotal += (titleMatches * 5.0 + bodyMatches * 2.0) * kw.getWeight();
+                case NEGATIVE -> subTotal += (titleMatches + bodyMatches) * kw.getWeight();
+            }
+        }
+
+        this.score = Math.max(0.0, Math.round(subTotal * 10.0) / 10.0);
+        return this.score;
+    }
+
+    /**
      * 影音與串流平台稀疏內文補償 (Media Sparse-Content Compensation)：
      * Netflix、YouTube、Disney+、HamiVideo 等非文字型平台多為 SPA 動態渲染，
      * 爬蟲抓不到長篇內文，且標題極簡；只要標題精準命中查詢核心詞，即給予結構補償分，

@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 3200L;
+    private static final long CRAWL_DEADLINE_MS = 4500L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -218,14 +218,14 @@ public class SearchEngine {
                 }
 
                 // 2. 若主節點有效且有自身子連結，平行 Fetch 該主網頁自己的子頁面、真實計分並以 PriorityQueue 擇優排序
-                if (tree.getScore() > 0 && !subLinks.isEmpty() && System.currentTimeMillis() < deadline - 250) {
+                if (tree.getScore() > 0 && !subLinks.isEmpty() && System.currentTimeMillis() < deadline - 200) {
                     List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
                     for (String subUrl : subLinks) {
                         if (tree.getVisited().contains(subUrl)) continue;
                         tree.getVisited().add(subUrl);
 
                         subFutures.add(CompletableFuture.supplyAsync(() -> {
-                            Document subDoc = htmlHandler.fetch(subUrl);
+                            Document subDoc = htmlHandler.fetch(subUrl, 1800);
                             if (subDoc == null) return null;
 
                             String subTitle = htmlHandler.getTitle(subDoc);
@@ -236,8 +236,8 @@ public class SearchEngine {
 
                             WebPage childPage = new WebPage(subUrl, subTitle, subMeta);
                             childPage.setContent(subMeta + " " + subBody);
-                            // 子網頁依恐怖/影視領域關聯度獨立計分，不強制要求命中主查詢字詞
-                            childPage.computeScore(keywordList, List.of());
+                            // 子網頁依真實標題與內文計算影視/恐怖關聯度，並交由 PriorityQueue 排序
+                            childPage.computeSubPageScore(keywordList);
                             if (preferChineseOnEnglishQuery) {
                                 childPage.applyChineseAffinityBoost();
                             }
@@ -248,7 +248,7 @@ public class SearchEngine {
                     List<WebNode> candidateNodes = subFutures.stream()
                         .map(f -> {
                             try {
-                                long remain = Math.max(150L, deadline - System.currentTimeMillis());
+                                long remain = Math.max(200L, deadline - System.currentTimeMillis());
                                 return f.get(remain, TimeUnit.MILLISECONDS);
                             } catch (Exception e) {
                                 return null;

@@ -31,12 +31,16 @@ public class HTMLHandler {
     public record LinkItem(String url, String title) {}
 
     public Document fetch(String url) {
+        return fetch(url, 2200);
+    }
+
+    public Document fetch(String url, int timeoutMs) {
         if (url == null || url.isBlank()) return null;
         try {
             return Jsoup.connect(url)
                 .userAgent(USER_AGENT)
                 .header("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
-                .timeout(2500)
+                .timeout(timeoutMs)
                 .followRedirects(true)
                 .ignoreHttpErrors(true)
                 .get();
