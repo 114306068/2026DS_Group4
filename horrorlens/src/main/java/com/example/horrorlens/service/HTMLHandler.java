@@ -99,19 +99,25 @@ public class HTMLHandler {
             "[class*=recommend] a[href], [class*=yarpp] a[href], " +
             "article a[href], .entry-content a[href], .post-content a[href], main a[href]"
         );
-        collectValidLinkItems(priorityLinks, normalizedBase, baseHost, seenUrls, results, limit);
+        collectValidLinkItems(priorityLinks, normalizedBase, baseHost, true, seenUrls, results, limit);
 
-        // 第二優先：若上述區塊不足，掃描全頁所有 <a> 連結（自動排除無意義短按鈕）
+        // 第二優先：掃描全頁同站 <a> 連結
         if (results.size() < limit) {
             Elements allLinks = doc.select("a[href]");
-            collectValidLinkItems(allLinks, normalizedBase, baseHost, seenUrls, results, limit);
+            collectValidLinkItems(allLinks, normalizedBase, baseHost, true, seenUrls, results, limit);
+        }
+
+        // 第三優先：若同站文章連結仍不足，收錄文章內文裡連向維基百科 / IMDb / 影評的外部關聯連結
+        if (results.size() < limit) {
+            collectValidLinkItems(priorityLinks, normalizedBase, baseHost, false, seenUrls, results, limit);
         }
 
         return results;
     }
 
     private void collectValidLinkItems(
-        Elements links, String normalizedBase, String baseHost, Set<String> seenUrls, List<LinkItem> out, int limit
+        Elements links, String normalizedBase, String baseHost, boolean sameHostOnly,
+        Set<String> seenUrls, List<LinkItem> out, int limit
     ) {
         for (Element link : links) {
             if (out.size() >= limit) break;
@@ -124,15 +130,42 @@ public class HTMLHandler {
             if (NOISE_PATH_PATTERN.matcher(cleanUrl).find()) continue;
 
             String linkHost = extractHost(cleanUrl);
-            if (!baseHost.isEmpty() && baseHost.equals(linkHost) && hasMeaningfulArticlePath(cleanUrl)) {
-                String anchorText = link.text().trim();
-                if (anchorText.length() >= 5 && anchorText.length() <= 80
-                    && !anchorText.matches("(?i).*(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享).*")) {
+            boolean hostAllowed = sameHostOnly
+                ? (!baseHost.isEmpty() && baseHost.equals(linkHost) && hasMeaningfulArticlePath(cleanUrl))
+                : isRelevantExternalCinemaHost(linkHost);
+
+            if (hostAllowed) {
+                String anchorText = extractAnchorTitle(link);
+                if (anchorText.length() >= 3 && anchorText.length() <= 90
+                    && !anchorText.matches("(?i)^(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享|點此|這裡|連結)$")) {
                     seenUrls.add(cleanUrl);
                     out.add(new LinkItem(cleanUrl, anchorText));
                 }
             }
         }
+    }
+
+    private String extractAnchorTitle(Element link) {
+        String text = link.text().trim();
+        if (text.length() >= 3) return text;
+        String titleAttr = link.attr("title").trim();
+        if (titleAttr.length() >= 3) return titleAttr;
+        String ariaLabel = link.attr("aria-label").trim();
+        if (ariaLabel.length() >= 3) return ariaLabel;
+        Element img = link.selectFirst("img[alt]");
+        if (img != null) {
+            String alt = img.attr("alt").trim();
+            if (alt.length() >= 3) return alt;
+        }
+        return "";
+    }
+
+    private boolean isRelevantExternalCinemaHost(String host) {
+        if (host == null || host.isEmpty()) return false;
+        return host.contains("wikipedia.org") || host.contains("imdb.com")
+            || host.contains("atmovies.com.tw") || host.contains("vocus.cc")
+            || host.contains("letterboxd.com") || host.contains("rottentomatoes.com")
+            || host.contains("youtube.com") || host.contains("youtu.be");
     }
 
     private boolean hasMeaningfulArticlePath(String url) {

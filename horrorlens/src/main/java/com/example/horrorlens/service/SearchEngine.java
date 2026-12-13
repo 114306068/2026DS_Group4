@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -151,6 +150,10 @@ public class SearchEngine {
             ranked = ranked.subList(0, 25);
         }
 
+        // 針對純前端 SPA 動態網站（如方格子 vocus.cc、LINE TODAY 無法透過 Jsoup 抓出 HTML <a> 連結者），
+        // 依據每篇文章自身的電影標題與核心主題，從候選池中精準配對專屬關聯文章（絕不全部重複同一批）
+        attachTopicMatchedChildrenForSpaPages(ranked);
+
         List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
 
         if (usingDefaultKey && !finalResults.isEmpty()) {
@@ -171,8 +174,6 @@ public class SearchEngine {
 
         for (int i = 0; i < pages.size(); i++) {
             final WebPage rootPage = pages.get(i);
-            // 前 12 個候選主網頁執行真實子網頁 Fetch 與排序
-            final boolean allowSubFetch = (i < 12);
 
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
@@ -182,55 +183,38 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                if (System.currentTimeMillis() < deadline - 400) {
-                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2000);
-                    if (rootDoc != null) {
-                        String fetchedTitle = htmlHandler.getTitle(rootDoc);
-                        if (!fetchedTitle.isEmpty()) {
-                            rootPage.setTitle(fetchedTitle);
-                        }
-                        String metaDesc = htmlHandler.getMetaDescription(rootDoc);
-                        String bodyText = htmlHandler.getBodyText(rootDoc);
-                        rootPage.setContent(metaDesc + " " + bodyText);
+                // 1. 抓取主網頁 HTML 與自身頁面內的子連結
+                Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2400);
+                if (rootDoc != null) {
+                    String fetchedTitle = htmlHandler.getTitle(rootDoc);
+                    if (!fetchedTitle.isEmpty()) {
+                        rootPage.setTitle(fetchedTitle);
+                    }
+                    String metaDesc = htmlHandler.getMetaDescription(rootDoc);
+                    String bodyText = htmlHandler.getBodyText(rootDoc);
+                    rootPage.setContent(metaDesc + " " + bodyText);
 
-                        if (rootPage.getSnippet().length() < 40) {
-                            String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
-                            if (!fallback.isEmpty()) {
-                                String cleanedFallback = cleanSnippetText(fallback);
-                                rootPage.setSnippet(
-                                    cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
-                                );
-                            }
+                    if (rootPage.getSnippet().length() < 40) {
+                        String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
+                        if (!fallback.isEmpty()) {
+                            String cleanedFallback = cleanSnippetText(fallback);
+                            rootPage.setSnippet(
+                                cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
+                            );
                         }
+                    }
 
-                        if (allowSubFetch) {
-                            for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4)) {
-                                candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
-                            }
-                        }
+                    for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4)) {
+                        candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
                     }
                 }
 
-                // 1. 先完成主節點計分
+                // 2. 完成主節點計分
                 tree.computeScore(keywordList, scoringTerms);
                 if (preferChineseOnEnglishQuery) {
                     rootPage.applyChineseAffinityBoost();
                     tree.computeScore(keywordList, scoringTerms);
                     rootPage.applyChineseAffinityBoost();
-                }
-
-                // 2. 若主網頁為 SPA 動態網站（如 vocus.cc / LINE TODAY / Netflix）導致 HTML 殼裡抓不到子連結，
-                //    依該網頁自身的片名/核心主題查詢專屬延伸閱讀候選頁面，並傳入 customApiKey
-                if (tree.getScore() > 0 && candidateSubPages.isEmpty() && allowSubFetch && System.currentTimeMillis() < deadline - 800) {
-                    String topicSeed = extractTopicFromTitle(rootPage.getTitle());
-                    if (!topicSeed.isEmpty()) {
-                        List<WebPage> topicRelated = tavilyQuery.query(topicSeed + " 影評 解析", 4, customApiKey);
-                        for (WebPage p : topicRelated) {
-                            if (p.getUrl() != null && !p.getUrl().equals(rootPage.getUrl())) {
-                                candidateSubPages.add(p);
-                            }
-                        }
-                    }
                 }
 
                 // 3. 平行去 Fetch 每個候選子網頁的真實 HTML 內容、獨立計分，並以 PriorityQueue 選出最高分的 2 篇
@@ -242,18 +226,15 @@ public class SearchEngine {
                         tree.getVisited().add(subUrl);
 
                         subFutures.add(CompletableFuture.supplyAsync(() -> {
-                            // 嘗試真實連線抓取子網頁完整標題與內文；若該站防爬蟲擋 Jsoup (403)，仍保留其已有標題與摘要進行計分
-                            if (System.currentTimeMillis() < deadline - 150) {
-                                Document subDoc = htmlHandler.fetch(subUrl, 1600);
-                                if (subDoc != null) {
-                                    String subTitle = htmlHandler.getTitle(subDoc);
-                                    if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
-                                    String subMeta = htmlHandler.getMetaDescription(subDoc);
-                                    String subBody = htmlHandler.getBodyText(subDoc);
-                                    rawChild.setContent(subMeta + " " + subBody);
-                                    if (rawChild.getSnippet().isEmpty() && !subMeta.isEmpty()) {
-                                        rawChild.setSnippet(cleanSnippetText(subMeta));
-                                    }
+                            Document subDoc = htmlHandler.fetch(subUrl, 1800);
+                            if (subDoc != null) {
+                                String subTitle = htmlHandler.getTitle(subDoc);
+                                if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
+                                String subMeta = htmlHandler.getMetaDescription(subDoc);
+                                String subBody = htmlHandler.getBodyText(subDoc);
+                                rawChild.setContent(subMeta + " " + subBody);
+                                if (rawChild.getSnippet().isEmpty() && !subMeta.isEmpty()) {
+                                    rawChild.setSnippet(cleanSnippetText(subMeta));
                                 }
                             }
 
@@ -269,32 +250,99 @@ public class SearchEngine {
                         }, crawlerPool));
                     }
 
-                    List<WebNode> candidateNodes = subFutures.stream()
-                        .map(f -> {
-                            try {
-                                long remain = Math.max(300L, deadline - System.currentTimeMillis());
-                                return f.get(remain, TimeUnit.MILLISECONDS);
-                            } catch (Exception e) {
-                                return null;
-                            }
-                        })
-                        .filter(Objects::nonNull)
-                        .toList();
+                    List<WebNode> candidateNodes = new ArrayList<>();
+                    for (CompletableFuture<WebNode> f : subFutures) {
+                        try {
+                            WebNode node = f.get(2200, TimeUnit.MILLISECONDS);
+                            if (node != null) candidateNodes.add(node);
+                        } catch (Exception ignored) {
+                        }
+                    }
 
                     // 利用 WebTree 內的 PriorityQueue 最大堆積選出該主網頁分數最高的 2 個子頁面
                     tree.selectTopChildren(candidateNodes);
                 }
 
                 return tree;
-            }, crawlerPool).completeOnTimeout(buildFallbackTree(rootPage, scoringTerms, preferChineseOnEnglishQuery), CRAWL_DEADLINE_MS, TimeUnit.MILLISECONDS);
+            }, crawlerPool);
 
             futures.add(task);
         }
 
-        return futures.stream()
-            .map(CompletableFuture::join)
-            .filter(Objects::nonNull)
-            .toList();
+        List<WebTree> results = new ArrayList<>();
+        for (int i = 0; i < futures.size(); i++) {
+            try {
+                long remain = Math.max(500L, deadline - System.currentTimeMillis());
+                WebTree t = futures.get(i).get(remain, TimeUnit.MILLISECONDS);
+                if (t != null) results.add(t);
+            } catch (Exception e) {
+                results.add(buildFallbackTree(pages.get(i), scoringTerms, preferChineseOnEnglishQuery));
+            }
+        }
+        return results;
+    }
+
+    /**
+     * 對於純前端 SPA 網頁（HTML 殼裡沒有傳統 <a> 標籤者），依該篇文章自身的片名與關鍵字相似度，
+     * 從候選網頁中挑出專屬的 2 篇關聯文章，並透過 PriorityQueue 排序與分散輪詢避免全部重複
+     */
+    private void attachTopicMatchedChildrenForSpaPages(List<WebTree> results) {
+        if (results == null || results.size() < 2) return;
+        Map<String, Integer> usageCount = new java.util.HashMap<>();
+
+        for (int i = 0; i < results.size(); i++) {
+            WebTree hostTree = results.get(i);
+            if (!hostTree.getRoot().getChildren().isEmpty()) {
+                continue;
+            }
+
+            WebPage hostPage = hostTree.getRoot().getPage();
+            List<String> hostTokens = extractTitleTokens(hostPage.getTitle());
+            List<WebNode> scoredCandidates = new ArrayList<>();
+
+            for (int j = 0; j < results.size(); j++) {
+                if (i == j) continue;
+                WebPage other = results.get(j).getRoot().getPage();
+                if (other.getUrl() == null || hostTree.getVisited().contains(other.getUrl())) continue;
+
+                // 計算標題主題重疊度（命中相同《片名》或關鍵詞加高分，並懲罰已被推薦太多次的網址）
+                int overlap = 0;
+                String otherText = (other.getTitle() + " " + other.getSnippet()).toLowerCase();
+                for (String tok : hostTokens) {
+                    if (otherText.contains(tok.toLowerCase())) {
+                        overlap += (tok.length() >= 2 ? 12 : 4);
+                    }
+                }
+                int usedTimes = usageCount.getOrDefault(other.getUrl(), 0);
+                double matchScore = Math.max(8.0, other.getScore() * 0.25 + overlap - usedTimes * 28.0);
+
+                WebPage subCopy = new WebPage(other.getUrl(), other.getTitle(), other.getSnippet());
+                subCopy.setScore(Math.round(matchScore * 10.0) / 10.0);
+                scoredCandidates.add(new WebNode(subCopy));
+            }
+
+            hostTree.selectTopChildren(scoredCandidates);
+            for (WebNode selected : hostTree.getRoot().getChildren()) {
+                String u = selected.getPage().getUrl();
+                hostTree.getVisited().add(u);
+                usageCount.merge(u, 1, Integer::sum);
+            }
+        }
+    }
+
+    private List<String> extractTitleTokens(String title) {
+        if (title == null || title.isBlank()) return List.of();
+        List<String> tokens = new ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("《([^》]{1,12})》").matcher(title);
+        while (m.find()) {
+            tokens.add(m.group(1).trim());
+        }
+        for (String part : title.replaceAll("[^\\p{L}\\p{N}\\s]", " ").split("\\s+")) {
+            if (part.length() >= 2) {
+                tokens.add(part);
+            }
+        }
+        return tokens;
     }
 
     private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
@@ -306,19 +354,6 @@ public class SearchEngine {
             rootPage.applyChineseAffinityBoost();
         }
         return fallback;
-    }
-
-    /**
-     * 從主網頁標題中萃取出核心片名或主題（如優先取《片名》或前半段主標），供 SPA 網頁探索專屬延伸閱讀
-     */
-    private String extractTopicFromTitle(String title) {
-        if (title == null || title.isBlank()) return "";
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("《([^》]{1,15})》").matcher(title);
-        if (m.find()) {
-            return m.group(1).trim();
-        }
-        String clean = title.split("[|｜\\-—–:：]")[0].trim();
-        return clean.length() > 16 ? clean.substring(0, 16).trim() : clean;
     }
 
     /**
