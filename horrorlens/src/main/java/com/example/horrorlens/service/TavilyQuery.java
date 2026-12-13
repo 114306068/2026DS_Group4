@@ -57,7 +57,7 @@ public class TavilyQuery {
 
             Map<String, Object> body = new HashMap<>();
             body.put("query", searchQuery);
-            body.put("search_depth", "basic");
+            body.put("search_depth", "advanced");
             body.put("include_raw_content", true);
             body.put("max_results", maxResults);
 

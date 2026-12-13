@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
 
 /**
  * 搜尋引擎核心協調模組 (SearchEngine)：
- * 直接解析每個主網頁內部的真實超連結（優先使用 Tavily 抓回的主網頁完整 Markdown 內部連結，
+ * 直接解析每個主網頁內部的真實超連結（優先使用 Tavily 抓回的主網頁完整原始內容內部連結，
  * 若無則由 Jsoup 補抓 DOM 內部連結），完全避開雲端機房遭 Cloudflare 擋掉的問題，
  * 並以 WebTree 的 PriorityQueue 選出每個主網頁內部最高分的 2 篇子頁面。
  */
@@ -36,13 +36,13 @@ public class SearchEngine {
     private static final long CRAWL_DEADLINE_MS = 4500L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
-    // 從主網頁完整 Markdown 內容中提取內部超連結 [錨點文字](https://...)
+    // 從主網頁完整 Markdown 內容中提取內部超連結 [錨點文字](https://... 或 /相對路徑)
     private static final Pattern MARKDOWN_LINK_PATTERN =
-        Pattern.compile("\\[([^\\]\\r\\n]{3,90})\\]\\((https?://[^\\s)\\r\\n]+)\\)");
+        Pattern.compile("\\[([^\\]\\r\\n]{3,90})\\]\\(([^\\s)\\r\\n]+)\\)");
 
     // 從主網頁原始 HTML 片段中提取內部超連結 <a href="...">...</a>
     private static final Pattern HTML_ANCHOR_PATTERN =
-        Pattern.compile("(?is)<a[^>]+href=[\"'](https?://[^\"'#\\s]+)[\"'][^>]*>(.*?)</a>");
+        Pattern.compile("(?is)<a[^>]+href=[\"']([^\"'#\\s]+)[\"'][^>]*>(.*?)</a>");
 
     private static final Pattern NOISE_URL_PATTERN = Pattern.compile(
         "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|\\.jpg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$)"
@@ -287,17 +287,17 @@ public class SearchEngine {
         seen.add(normalizedRoot);
         String rootHost = extractHost(normalizedRoot);
 
-        // 1. 提取 Markdown 格式超連結 [標題](URL)
+        // 1. 提取 Markdown 格式超連結 [標題](URL 或 相對路徑)
         Matcher mdMatcher = MARKDOWN_LINK_PATTERN.matcher(rawContent);
-        while (mdMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 4) {
-            addCandidateInternalLink(mdMatcher.group(2), mdMatcher.group(1), rootHost, seen, sameHostLinks, otherLinks);
+        while (mdMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 5) {
+            addCandidateInternalLink(rootUrl, mdMatcher.group(2), mdMatcher.group(1), rootHost, seen, sameHostLinks, otherLinks);
         }
 
-        // 2. 提取 HTML 格式超連結 <a href="URL">標題</a>
+        // 2. 提取 HTML 格式超連結 <a href="URL 或 相對路徑">標題</a>
         if (sameHostLinks.size() < limit) {
             Matcher htmlMatcher = HTML_ANCHOR_PATTERN.matcher(rawContent);
-            while (htmlMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 4) {
-                addCandidateInternalLink(htmlMatcher.group(1), htmlMatcher.group(2), rootHost, seen, sameHostLinks, otherLinks);
+            while (htmlMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 5) {
+                addCandidateInternalLink(rootUrl, htmlMatcher.group(1), htmlMatcher.group(2), rootHost, seen, sameHostLinks, otherLinks);
             }
         }
 
@@ -312,11 +312,14 @@ public class SearchEngine {
     }
 
     private void addCandidateInternalLink(
-        String rawHref, String rawAnchor, String rootHost,
+        String rootUrl, String rawHref, String rawAnchor, String rootHost,
         Set<String> seen, List<WebPage> sameHostLinks, List<WebPage> otherLinks
     ) {
         if (rawHref == null || rawAnchor == null) return;
-        String href = normalizeUrl(rawHref.trim());
+        String resolvedUrl = resolveAgainstRoot(rootUrl, rawHref.trim());
+        if (resolvedUrl.isEmpty()) return;
+
+        String href = normalizeUrl(resolvedUrl);
         String anchor = cleanSnippetText(rawAnchor);
 
         if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) return;
@@ -335,18 +338,34 @@ public class SearchEngine {
         }
     }
 
-    private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
-        WebTree fallback = new WebTree(rootPage);
-        fallback.computeScore(keywordList, scoringTerms);
-        if (preferChineseOnEnglishQuery) {
-            rootPage.applyChineseAffinityBoost();
-            fallback.computeScore(keywordList, scoringTerms);
-            rootPage.applyChineseAffinityBoost();
+    private String resolveAgainstRoot(String rootUrl, String rawHref) {
+        try {
+            if (rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
+                return "";
+            }
+            URI resolved = URI.create(rootUrl).resolve(rawHref);
+            String scheme = resolved.getScheme();
+            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                return "";
+            }
+            return resolved.toString();
+        } catch (Exception e) {
+            return "";
         }
-        return fallback;
+    }
+
+    private boolean hasArticlePath(String url) {
+        try {
+            URI uri = URI.create(url);
+            String path = uri.getPath();
+            return path != null && path.length() > 2 && !"/".equals(path);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String normalizeUrl(String url) {
+        if (url == null) return "";
         int hashIdx = url.indexOf('#');
         String noHash = hashIdx != -1 ? url.substring(0, hashIdx) : url;
         return noHash.endsWith("/") && noHash.length() > 8
@@ -363,14 +382,21 @@ public class SearchEngine {
         }
     }
 
-    private boolean hasArticlePath(String url) {
-        try {
-            URI uri = URI.create(url);
-            String path = uri.getPath();
-            return path != null && path.length() > 2 && !"/".equals(path);
-        } catch (Exception e) {
-            return false;
+    private WebTree buildFallbackTree(WebPage page, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
+        if (page.getSnippet() != null) {
+            page.setSnippet(cleanSnippetText(page.getSnippet()));
         }
+        if (page.getContent() != null && !page.getContent().isEmpty()) {
+            page.setContent(cleanSnippetText(page.getContent()));
+        }
+        WebTree fallback = new WebTree(page);
+        fallback.computeScore(keywordList, scoringTerms);
+        if (preferChineseOnEnglishQuery) {
+            page.applyChineseAffinityBoost();
+            fallback.computeScore(keywordList, scoringTerms);
+            page.applyChineseAffinityBoost();
+        }
+        return fallback;
     }
 
     private String cleanSnippetText(String raw) {
