@@ -122,16 +122,16 @@ public class SearchEngine {
             for (WebPage p : streamFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else {
-            List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 12, customApiKey);
+            List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
         }
 
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        boolean needsFallback = ranked.isEmpty() || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
+        boolean needsFallback = ranked.size() < 6 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
         if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
-            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 8, customApiKey);
+            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 12, customApiKey);
             for (WebPage p : fallbackPages) {
                 mergedPages.putIfAbsent(p.getUrl(), p);
             }
@@ -139,8 +139,8 @@ public class SearchEngine {
             ranked = ranker.rank(trees);
         }
 
-        if (ranked.size() > 15) {
-            ranked = ranked.subList(0, 15);
+        if (ranked.size() > 25) {
+            ranked = ranked.subList(0, 25);
         }
 
         List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);

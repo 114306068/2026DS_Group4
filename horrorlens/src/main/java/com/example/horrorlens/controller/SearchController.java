@@ -91,30 +91,45 @@ public class SearchController {
         for (String item : learnedQueries) {
             if (item.toLowerCase().contains(cacheKey) && !item.equalsIgnoreCase(clean)) {
                 results.add(item);
+                if (results.size() >= 3) break;
             }
         }
 
-        // 2. 向公開搜尋自動補全 API 取得「全網真實長尾搜尋詞」（帶入恐怖電影領域語境 + 原詞雙軌探測）
-        List<String> domainLiveSuggestions = fetchPublicAutocomplete(clean + " 恐怖");
-        List<String> rawLiveSuggestions = fetchPublicAutocomplete(clean);
-
-        for (String s : domainLiveSuggestions) {
-            if (!s.equalsIgnoreCase(clean)) results.add(s);
-        }
-
-        // 3. 從真實網路補全結果中，篩選出與影視/娛樂/靈異相關的自然長尾詞（自動排除訂房、旅遊、價格等生活詞）
-        for (String s : rawLiveSuggestions) {
-            if (s.equalsIgnoreCase(clean)) continue;
-            if (isRelevantToCinemaOrHorror(s)) {
-                results.add(s);
+        // 2. 串接真實公開網路自動補全，並過濾保留影視/恐怖/靈異關聯詞
+        if (results.size() < 6) {
+            List<String> webSuggestions = fetchPublicAutocomplete(clean);
+            for (String sug : webSuggestions) {
+                if (!sug.equalsIgnoreCase(clean) && isRelevantToCinemaOrHorror(sug)) {
+                    results.add(sug);
+                    if (results.size() >= 6) break;
+                }
             }
         }
 
-        // 4. 若網路補全回傳不足，僅補上最通用的領域探索後綴（不假設它是片名或地點）
-        if (results.size() < 4) {
+        // 3. 若外部自動補全連線受限或回傳不足 6 筆，以多維度自然檢索延伸補滿 6 筆（不假設它是片名或地點）
+        if (results.size() < 6) {
             boolean isLatin = clean.matches("^[A-Za-z0-9\\s:'-]+$");
-            results.add(isLatin ? clean + " horror movie" : clean + " 恐怖電影");
-            results.add(isLatin ? clean + " review" : clean + " 影評與解析");
+            List<String> naturalExtensions = isLatin
+                ? List.of(
+                    clean + " horror movie",
+                    clean + " thriller film",
+                    clean + " review",
+                    clean + " explained",
+                    clean + " streaming",
+                    clean + " true story"
+                )
+                : List.of(
+                    clean + " 恐怖電影",
+                    clean + " 恐怖片推薦",
+                    clean + " 靈異怪談",
+                    clean + " 影評與解析",
+                    clean + " 真實事件",
+                    clean + " 電影"
+                );
+            for (String ext : naturalExtensions) {
+                if (results.size() >= 6) break;
+                results.add(ext);
+            }
         }
 
         List<String> finalList = new ArrayList<>(results).subList(0, Math.min(results.size(), 6));
