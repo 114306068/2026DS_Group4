@@ -49,7 +49,8 @@ public class SearchEngine {
     private final KeywordList keywordList;
     private final AiReranker aiReranker;
 
-    private final ExecutorService crawlerPool = Executors.newFixedThreadPool(24);
+    // 使用 CachedThreadPool 避免外層主網頁任務佔滿固定執行緒池，導致內層子網頁任務排隊死鎖 (Thread Pool Starvation)
+    private final ExecutorService crawlerPool = Executors.newCachedThreadPool();
 
     public SearchEngine(
         QueryExpander queryExpander,
