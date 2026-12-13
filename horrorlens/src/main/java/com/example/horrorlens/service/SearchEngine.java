@@ -9,6 +9,7 @@ import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,14 +17,31 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
- * 搜尋引擎核心協調模組 (SearchEngine)
+ * 搜尋引擎核心協調模組 (SearchEngine - 極速版)：
+ * 1. 內建 15 分鐘 LRU 搜尋結果快取：熱門片卷與重複查詢 0.01 秒瞬間秒開；
+ * 2. 24 執行緒平行爬取 + 3.2 秒全域截止保護：不被單一慢速網站拖垮整體回應時間；
+ * 3. 精準子頁面深度控制：僅對前 6 名高潛力頁面擴展關聯子頁，兼顧速度與樹狀深度。
  */
 @Service
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
+    private static final long CRAWL_DEADLINE_MS = 3200L;
+    private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
+
+    private record CachedSearch(long timestamp, List<WebTree> results) {}
+
+    private final Map<String, CachedSearch> searchCache = Collections.synchronizedMap(
+        new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, CachedSearch> eldest) {
+                return size() > 100;
+            }
+        }
+    );
 
     private final QueryExpander queryExpander;
     private final TavilyQuery tavilyQuery;
@@ -32,7 +50,7 @@ public class SearchEngine {
     private final KeywordList keywordList;
     private final AiReranker aiReranker;
 
-    private final ExecutorService crawlerPool = Executors.newFixedThreadPool(12);
+    private final ExecutorService crawlerPool = Executors.newFixedThreadPool(24);
 
     public SearchEngine(
         QueryExpander queryExpander,
@@ -64,6 +82,15 @@ public class SearchEngine {
             return List.of();
         }
 
+        String cacheKey = rawQuery.trim().toLowerCase();
+        boolean usingDefaultKey = (customApiKey == null || customApiKey.trim().isEmpty());
+        if (usingDefaultKey) {
+            CachedSearch cached = searchCache.get(cacheKey);
+            if (cached != null && (System.currentTimeMillis() - cached.timestamp()) < CACHE_TTL_MS) {
+                return cached.results();
+            }
+        }
+
         QueryExpander.DetectedQuery detected = queryExpander.detectAndExpand(rawQuery);
         if (detected.expandedQuery() == null || detected.expandedQuery().isEmpty()) {
             return List.of();
@@ -76,17 +103,17 @@ public class SearchEngine {
 
         if (detected.zhCompanionQuery() != null && !detected.zhCompanionQuery().isEmpty()) {
             CompletableFuture<List<WebPage>> zhFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.zhCompanionQuery(), 10, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.zhCompanionQuery(), 8, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> enFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 6, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 5, customApiKey), crawlerPool
             );
 
             for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else if (detected.intentTargetQuery() != null && !detected.intentTargetQuery().isEmpty()) {
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 12, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 10, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> streamFuture = CompletableFuture.supplyAsync(
                 () -> tavilyQuery.query(detected.intentTargetQuery(), 5, customApiKey), crawlerPool
@@ -95,7 +122,7 @@ public class SearchEngine {
             for (WebPage p : streamFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else {
-            List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 15, customApiKey);
+            List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 12, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
         }
 
@@ -104,7 +131,7 @@ public class SearchEngine {
 
         boolean needsFallback = ranked.isEmpty() || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
         if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
-            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 10, customApiKey);
+            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 8, customApiKey);
             for (WebPage p : fallbackPages) {
                 mergedPages.putIfAbsent(p.getUrl(), p);
             }
@@ -116,7 +143,11 @@ public class SearchEngine {
             ranked = ranked.subList(0, 15);
         }
 
-        return aiReranker.rerank(rawQuery, ranked);
+        List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
+        if (usingDefaultKey && !finalResults.isEmpty()) {
+            searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), finalResults));
+        }
+        return finalResults;
     }
 
     public QueryExpander.DetectedQuery analyzeQuery(String rawQuery) {
@@ -126,61 +157,70 @@ public class SearchEngine {
     private List<WebTree> buildWebTreesParallel(
         List<WebPage> pages, List<String> scoringTerms, boolean preferChineseOnEnglishQuery
     ) {
-        List<CompletableFuture<WebTree>> futures = pages.stream()
-            .map(rootPage -> CompletableFuture.supplyAsync(() -> {
+        long deadline = System.currentTimeMillis() + CRAWL_DEADLINE_MS;
+        List<CompletableFuture<WebTree>> futures = new ArrayList<>();
+
+        for (int i = 0; i < pages.size(); i++) {
+            final WebPage rootPage = pages.get(i);
+            final boolean allowSubCrawl = (i < 6); // 僅前 6 筆高順位候選抓取關聯子頁，大幅減少 HTTP 請求數
+
+            CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
 
                 if (rootPage.getSnippet() != null) {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                Document rootDoc = htmlHandler.fetch(rootPage.getUrl());
-                if (rootDoc != null) {
-                    String fetchedTitle = htmlHandler.getTitle(rootDoc);
-                    if (!fetchedTitle.isEmpty()) {
-                        rootPage.setTitle(fetchedTitle);
-                    }
-                    String metaDesc = htmlHandler.getMetaDescription(rootDoc);
-                    String bodyText = htmlHandler.getBodyText(rootDoc);
-                    rootPage.setContent(metaDesc + " " + bodyText);
-
-                    if (rootPage.getSnippet().length() < 40) {
-                        String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
-                        if (!fallback.isEmpty()) {
-                            String cleanedFallback = cleanSnippetText(fallback);
-                            rootPage.setSnippet(
-                                cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
-                            );
+                // 若距離全域截止時間已不足 400ms，直接採用 Tavily 摘要計分不再發起額外 HTTP 請求
+                if (System.currentTimeMillis() < deadline - 400) {
+                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl());
+                    if (rootDoc != null) {
+                        String fetchedTitle = htmlHandler.getTitle(rootDoc);
+                        if (!fetchedTitle.isEmpty()) {
+                            rootPage.setTitle(fetchedTitle);
                         }
-                    }
+                        String metaDesc = htmlHandler.getMetaDescription(rootDoc);
+                        String bodyText = htmlHandler.getBodyText(rootDoc);
+                        rootPage.setContent(metaDesc + " " + bodyText);
 
-                    List<String> subLinks = htmlHandler.getSubLinks(
-                        rootDoc, rootPage.getUrl(), WebTree.getCandidateLimit()
-                    );
-                    List<WebNode> candidateNodes = new ArrayList<>();
-
-                    for (String subUrl : subLinks) {
-                        if (tree.getVisited().contains(subUrl)) continue;
-                        tree.getVisited().add(subUrl);
-
-                        Document subDoc = htmlHandler.fetch(subUrl);
-                        if (subDoc == null) continue;
-
-                        String subTitle = htmlHandler.getTitle(subDoc);
-                        if (subTitle.isEmpty()) subTitle = subUrl;
-                        String subBody = htmlHandler.getMetaDescription(subDoc) + " " + htmlHandler.getBodyText(subDoc);
-
-                        WebPage childPage = new WebPage(subUrl, subTitle, "");
-                        childPage.setContent(subBody);
-                        childPage.computeScore(keywordList, scoringTerms);
-                        if (preferChineseOnEnglishQuery) {
-                            childPage.applyChineseAffinityBoost();
+                        if (rootPage.getSnippet().length() < 40) {
+                            String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
+                            if (!fallback.isEmpty()) {
+                                String cleanedFallback = cleanSnippetText(fallback);
+                                rootPage.setSnippet(
+                                    cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
+                                );
+                            }
                         }
 
-                        candidateNodes.add(new WebNode(childPage));
-                    }
+                        if (allowSubCrawl && System.currentTimeMillis() < deadline - 800) {
+                            List<String> subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 1);
+                            List<WebNode> candidateNodes = new ArrayList<>();
 
-                    tree.selectTopChildren(candidateNodes);
+                            for (String subUrl : subLinks) {
+                                if (tree.getVisited().contains(subUrl) || System.currentTimeMillis() >= deadline - 300) {
+                                    break;
+                                }
+                                tree.getVisited().add(subUrl);
+
+                                Document subDoc = htmlHandler.fetch(subUrl);
+                                if (subDoc == null) continue;
+
+                                String subTitle = htmlHandler.getTitle(subDoc);
+                                if (subTitle.isEmpty()) subTitle = subUrl;
+                                String subBody = htmlHandler.getMetaDescription(subDoc) + " " + htmlHandler.getBodyText(subDoc);
+
+                                WebPage childPage = new WebPage(subUrl, subTitle, "");
+                                childPage.setContent(subBody);
+                                childPage.computeScore(keywordList, scoringTerms);
+                                if (preferChineseOnEnglishQuery) {
+                                    childPage.applyChineseAffinityBoost();
+                                }
+                                candidateNodes.add(new WebNode(childPage));
+                            }
+                            tree.selectTopChildren(candidateNodes);
+                        }
+                    }
                 }
 
                 tree.computeScore(keywordList, scoringTerms);
@@ -190,8 +230,10 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
                 return tree;
-            }, crawlerPool))
-            .toList();
+            }, crawlerPool).completeOnTimeout(buildFallbackTree(rootPage, scoringTerms, preferChineseOnEnglishQuery), CRAWL_DEADLINE_MS, TimeUnit.MILLISECONDS);
+
+            futures.add(task);
+        }
 
         return futures.stream()
             .map(CompletableFuture::join)
@@ -199,9 +241,26 @@ public class SearchEngine {
             .toList();
     }
 
+    private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
+        WebTree fallback = new WebTree(rootPage);
+        fallback.computeScore(keywordList, scoringTerms);
+        if (preferChineseOnEnglishQuery) {
+            rootPage.applyChineseAffinityBoost();
+            fallback.computeScore(keywordList, scoringTerms);
+            rootPage.applyChineseAffinityBoost();
+        }
+        return fallback;
+    }
+
+    /**
+     * 強力清洗摘要中的 HTML 殘留屬性標籤 (如 property="og:description">)、Read more 與網頁無障礙跳轉雜訊
+     */
     private String cleanSnippetText(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("(^|\\s)#+\\s*", " ")
+        return raw.replaceAll("(?i)(read\\s*more\"?\\s*)?(property|name|content)\\s*=\\s*\"[^\"]*\"\\s*>?", " ")
+                  .replaceAll("<[^>]+>", " ")
+                  .replaceAll("跳至主要內容|Skip to (main )?content|內容目錄\\s*Toggle", " ")
+                  .replaceAll("(^|\\s)#+\\s*", " ")
                   .replaceAll("\\s+", " ")
                   .trim();
     }

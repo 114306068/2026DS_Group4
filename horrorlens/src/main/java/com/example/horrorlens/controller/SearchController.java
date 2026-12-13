@@ -9,41 +9,31 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.client.RestTemplate;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 展示層控制器 (SearchController)：
- * 具備「動態查詢記憶池」與「通用多語系意圖自動補全」，無論輸入任何已知或未知片名都能動態預測。
+ * 捨棄寫死詞庫！直接串接真實網路搜尋建議 (Autocomplete API) 並融合恐怖電影領域語境，
+ * 同時具備查詢結果記憶池，無論輸入任何冷門地點、題材或新片名皆能動態產生精準建議。
  */
 @Controller
 public class SearchController {
 
-    private static final List<String> SEED_SUGGESTIONS = List.of(
-        "咒 台灣 民俗 邪教", "破墓 韓國 薩滿 風水", "屍速列車 韓國 喪屍",
-        "厲陰宅 溫子仁 真實事件", "仲夏魘 邪教 心理恐怖", "返校 台灣 民俗靈異",
-        "鬼店 史蒂芬金 經典恐怖", "七夜怪談 貞子 都市怪談", "逃出絕命鎮 心理驚悚"
-    );
-
-    // 動態學習快取：自動記住每次搜尋從真實網頁萃取出的關聯長尾詞
+    private static final Pattern SUGGEST_ITEM_PATTERN = Pattern.compile("\"([^\"]+)\"");
     private final Set<String> learnedQueries = ConcurrentHashMap.newKeySet();
-
-    // 通用後綴補全對照表（支援打一半的字詞自動補全）
-    private static final Map<String, List<String>> PARTIAL_SUFFIX_COMPLETIONS = Map.of(
-        "線上", List.of("線上看正版串流", "線上看 Netflix", "線上看 HamiVideo"),
-        "哪裡", List.of("哪裡可以看", "哪裡看正版串流"),
-        "劇情", List.of("劇情解析與結局", "劇情簡介與無雷影評"),
-        "結局", List.of("結局解析與彩蛋", "結局完整說明"),
-        "影評", List.of("影評與推薦指數", "無雷影評解析"),
-        "介紹", List.of("電影介紹與演員陣容", "劇情簡介與評價"),
-        "真實", List.of("真實事件原型", "真實故事改編"),
-        "預告", List.of("官方預告片", "預告與上映情報")
-    );
+    private final Map<String, List<String>> suggestCache = new ConcurrentHashMap<>();
+    private final RestTemplate restTemplate = new RestTemplate();
 
     private final SearchEngine searchEngine;
     private final RelativeKeywordExtractor relativeKeywordExtractor;
@@ -51,7 +41,6 @@ public class SearchController {
     public SearchController(SearchEngine searchEngine, RelativeKeywordExtractor relativeKeywordExtractor) {
         this.searchEngine = searchEngine;
         this.relativeKeywordExtractor = relativeKeywordExtractor;
-        this.learnedQueries.addAll(SEED_SUGGESTIONS);
     }
 
     @GetMapping("/")
@@ -68,7 +57,6 @@ public class SearchController {
             List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
             List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, trimmedQuery, 8);
 
-            // 將本次真實搜尋與萃取出的高關聯長尾詞自動加入預測記憶池
             if (!trees.isEmpty()) {
                 learnedQueries.add(trimmedQuery);
                 learnedQueries.addAll(relativeKeywords);
@@ -92,51 +80,84 @@ public class SearchController {
             return List.of();
         }
 
-        String lower = clean.toLowerCase();
+        String cacheKey = clean.toLowerCase();
+        if (suggestCache.containsKey(cacheKey)) {
+            return suggestCache.get(cacheKey);
+        }
+
         Set<String> results = new LinkedHashSet<>();
 
-        // 1. 優先從「歷史與真實網頁學習庫」中匹配包含輸入詞的真實長尾詞
+        // 1. 優先從真實搜尋過的歷史記憶池提取高關聯詞
         for (String item : learnedQueries) {
-            if (item.toLowerCase().contains(lower) && !item.equalsIgnoreCase(clean)) {
+            if (item.toLowerCase().contains(cacheKey) && !item.equalsIgnoreCase(clean)) {
                 results.add(item);
             }
         }
 
-        // 2. 偵測是否為純拉丁/英文輸入（針對任何未知英文片名動態產生英文長尾建議）
-        boolean isLatinQuery = clean.matches("^[A-Za-z0-9\\s:'-]+$");
-        if (isLatinQuery) {
-            String base = clean.replaceAll("(?i)(watch|streaming|review|explained|ending|plot|horror|movie)", "").trim();
-            if (base.isEmpty()) base = clean;
-            results.add(base + " streaming");
-            results.add(base + " ending explained");
-            results.add(base + " review");
-            results.add(base + " horror movie");
-            return new ArrayList<>(results).subList(0, Math.min(results.size(), 6));
+        // 2. 向公開搜尋自動補全 API 取得「全網真實長尾搜尋詞」（帶入恐怖電影領域語境 + 原詞雙軌探測）
+        List<String> domainLiveSuggestions = fetchPublicAutocomplete(clean + " 恐怖");
+        List<String> rawLiveSuggestions = fetchPublicAutocomplete(clean);
+
+        for (String s : domainLiveSuggestions) {
+            if (!s.equalsIgnoreCase(clean)) results.add(s);
         }
 
-        // 3. 針對任何中文片名/複合詞，檢查是否打到一半的意圖後綴（例如「破墓 線上」->「破墓 線上看正版串流」）
-        String[] parts = clean.split("\\s+");
-        if (parts.length >= 2) {
-            String coreSubject = parts[0];
-            String lastToken = parts[parts.length - 1];
-            for (Map.Entry<String, List<String>> entry : PARTIAL_SUFFIX_COMPLETIONS.entrySet()) {
-                if (lastToken.startsWith(entry.getKey()) || entry.getKey().startsWith(lastToken)) {
-                    for (String completedSuffix : entry.getValue()) {
-                        results.add(coreSubject + " " + completedSuffix);
-                    }
-                }
+        // 3. 從真實網路補全結果中，篩選出與影視/娛樂/靈異相關的自然長尾詞（自動排除訂房、旅遊、價格等生活詞）
+        for (String s : rawLiveSuggestions) {
+            if (s.equalsIgnoreCase(clean)) continue;
+            if (isRelevantToCinemaOrHorror(s)) {
+                results.add(s);
             }
         }
 
-        // 4. 通用片名探索擴充（無論輸入任何未知電影名稱，皆提供多維度探索方向）
-        String coreTitle = clean.replaceAll("(?i)(線上看|哪裡看|串流|介紹|劇情|影評|解析|結局|真實|預告|恐怖電影|恐怖片)", "").trim();
-        if (coreTitle.isEmpty()) coreTitle = clean;
+        // 4. 若網路補全回傳不足，僅補上最通用的領域探索後綴（不假設它是片名或地點）
+        if (results.size() < 4) {
+            boolean isLatin = clean.matches("^[A-Za-z0-9\\s:'-]+$");
+            results.add(isLatin ? clean + " horror movie" : clean + " 恐怖電影");
+            results.add(isLatin ? clean + " review" : clean + " 影評與解析");
+        }
 
-        results.add(coreTitle + " 線上看正版串流");
-        results.add(coreTitle + " 劇情解析與結局");
-        results.add(coreTitle + " 影評與推薦指數");
-        results.add(coreTitle + " 相似恐怖電影推薦");
+        List<String> finalList = new ArrayList<>(results).subList(0, Math.min(results.size(), 6));
+        suggestCache.put(cacheKey, finalList);
+        return finalList;
+    }
 
-        return new ArrayList<>(results).subList(0, Math.min(results.size(), 6));
+    /**
+     * 呼叫公開自動補全端點取得真實使用者搜尋趨勢，完全免除寫死字典
+     */
+    private List<String> fetchPublicAutocomplete(String query) {
+        List<String> list = new ArrayList<>();
+        try {
+            String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
+            String url = "https://suggestqueries.google.com/complete/search?client=firefox&hl=zh-TW&q=" + encoded;
+            String rawJson = restTemplate.getForObject(url, String.class);
+            if (rawJson != null && rawJson.contains("[")) {
+                int secondBracket = rawJson.indexOf('[', rawJson.indexOf('[') + 1);
+                if (secondBracket != -1) {
+                    String arrayPart = rawJson.substring(secondBracket);
+                    Matcher m = SUGGEST_ITEM_PATTERN.matcher(arrayPart);
+                    while (m.find() && list.size() < 6) {
+                        String candidate = m.group(1).trim();
+                        if (!candidate.isEmpty()) {
+                            list.add(candidate);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // 若外部端點連線受限，靜默退回本地動態記憶池，不影響正常使用
+        }
+        return list;
+    }
+
+    /**
+     * 過濾純生活消費詞（如訂房、優惠、交通），保留影視、串流、靈異與劇情相關詞
+     */
+    private boolean isRelevantToCinemaOrHorror(String suggestion) {
+        String lower = suggestion.toLowerCase();
+        if (lower.matches(".*(訂房|優惠|住宿|門票|營業時間|天氣|交通|股價|價格|ptt美食).*")) {
+            return false;
+        }
+        return lower.matches(".*(電影|恐怖|驚悚|鬼|靈異|怪談|線上看|影評|劇情|結局|預告|演員|導演|netflix|disney|hami|movie|horror|review).*");
     }
 }
