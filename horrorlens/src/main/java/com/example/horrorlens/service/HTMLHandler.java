@@ -107,9 +107,9 @@ public class HTMLHandler {
             collectValidLinkItems(allLinks, normalizedBase, baseHost, true, seenUrls, results, limit);
         }
 
-        // 第三優先：若同站文章連結仍不足，收錄文章內文裡連向維基百科 / IMDb / 影評的外部關聯連結
-        if (results.size() < limit) {
-            collectValidLinkItems(priorityLinks, normalizedBase, baseHost, false, seenUrls, results, limit);
+        // 第三優先：若為 Next.js / SPA 網站（HTML 殼裡沒有傳統 <a>），從 __NEXT_DATA__ JSON 提取同站真實文章路徑
+        if (results.size() < limit && !baseHost.isEmpty()) {
+            collectNextDataSameHostLinks(doc, normalizedBase, baseHost, seenUrls, results, limit);
         }
 
         return results;
@@ -158,6 +158,32 @@ public class HTMLHandler {
             if (alt.length() >= 3) return alt;
         }
         return "";
+    }
+
+    /**
+     * 從 Next.js / 現代前端框架內嵌的 __NEXT_DATA__ JSON 中提取真實同站文章連結（不離開該主網頁內部資料）
+     */
+    private void collectNextDataSameHostLinks(
+        Document doc, String normalizedBase, String baseHost,
+        Set<String> seenUrls, List<LinkItem> out, int limit
+    ) {
+        Element nextData = doc.selectFirst("script#__NEXT_DATA__");
+        if (nextData == null) return;
+        String json = nextData.html();
+        if (json == null || json.isEmpty()) return;
+
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("https?://[^\"'\\\\\\s<>]+")
+            .matcher(json);
+        while (m.find() && out.size() < limit) {
+            String candidate = normalizeUrl(m.group());
+            if (candidate.equals(normalizedBase) || seenUrls.contains(candidate)) continue;
+            if (NOISE_PATH_PATTERN.matcher(candidate).find()) continue;
+            if (baseHost.equals(extractHost(candidate)) && hasMeaningfulArticlePath(candidate)) {
+                seenUrls.add(candidate);
+                out.add(new LinkItem(candidate, ""));
+            }
+        }
     }
 
     private boolean isRelevantExternalCinemaHost(String host) {

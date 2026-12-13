@@ -150,10 +150,6 @@ public class SearchEngine {
             ranked = ranked.subList(0, 25);
         }
 
-        // 針對純前端 SPA 動態網站（如方格子 vocus.cc、LINE TODAY 無法透過 Jsoup 抓出 HTML <a> 連結者），
-        // 依據每篇文章自身的電影標題與核心主題，從候選池中精準配對專屬關聯文章（絕不全部重複同一批）
-        attachTopicMatchedChildrenForSpaPages(ranked);
-
         List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
 
         if (usingDefaultKey && !finalResults.isEmpty()) {
@@ -280,69 +276,6 @@ public class SearchEngine {
             }
         }
         return results;
-    }
-
-    /**
-     * 對於純前端 SPA 網頁（HTML 殼裡沒有傳統 <a> 標籤者），依該篇文章自身的片名與關鍵字相似度，
-     * 從候選網頁中挑出專屬的 2 篇關聯文章，並透過 PriorityQueue 排序與分散輪詢避免全部重複
-     */
-    private void attachTopicMatchedChildrenForSpaPages(List<WebTree> results) {
-        if (results == null || results.size() < 2) return;
-        Map<String, Integer> usageCount = new java.util.HashMap<>();
-
-        for (int i = 0; i < results.size(); i++) {
-            WebTree hostTree = results.get(i);
-            if (!hostTree.getRoot().getChildren().isEmpty()) {
-                continue;
-            }
-
-            WebPage hostPage = hostTree.getRoot().getPage();
-            List<String> hostTokens = extractTitleTokens(hostPage.getTitle());
-            List<WebNode> scoredCandidates = new ArrayList<>();
-
-            for (int j = 0; j < results.size(); j++) {
-                if (i == j) continue;
-                WebPage other = results.get(j).getRoot().getPage();
-                if (other.getUrl() == null || hostTree.getVisited().contains(other.getUrl())) continue;
-
-                // 計算標題主題重疊度（命中相同《片名》或關鍵詞加高分，並懲罰已被推薦太多次的網址）
-                int overlap = 0;
-                String otherText = (other.getTitle() + " " + other.getSnippet()).toLowerCase();
-                for (String tok : hostTokens) {
-                    if (otherText.contains(tok.toLowerCase())) {
-                        overlap += (tok.length() >= 2 ? 12 : 4);
-                    }
-                }
-                int usedTimes = usageCount.getOrDefault(other.getUrl(), 0);
-                double matchScore = Math.max(8.0, other.getScore() * 0.25 + overlap - usedTimes * 28.0);
-
-                WebPage subCopy = new WebPage(other.getUrl(), other.getTitle(), other.getSnippet());
-                subCopy.setScore(Math.round(matchScore * 10.0) / 10.0);
-                scoredCandidates.add(new WebNode(subCopy));
-            }
-
-            hostTree.selectTopChildren(scoredCandidates);
-            for (WebNode selected : hostTree.getRoot().getChildren()) {
-                String u = selected.getPage().getUrl();
-                hostTree.getVisited().add(u);
-                usageCount.merge(u, 1, Integer::sum);
-            }
-        }
-    }
-
-    private List<String> extractTitleTokens(String title) {
-        if (title == null || title.isBlank()) return List.of();
-        List<String> tokens = new ArrayList<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("《([^》]{1,12})》").matcher(title);
-        while (m.find()) {
-            tokens.add(m.group(1).trim());
-        }
-        for (String part : title.replaceAll("[^\\p{L}\\p{N}\\s]", " ").split("\\s+")) {
-            if (part.length() >= 2) {
-                tokens.add(part);
-            }
-        }
-        return tokens;
     }
 
     private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
