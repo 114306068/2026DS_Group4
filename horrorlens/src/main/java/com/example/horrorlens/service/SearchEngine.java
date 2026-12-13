@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 4500L;
+    private static final long CRAWL_DEADLINE_MS = 6000L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -126,7 +126,7 @@ public class SearchEngine {
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
         }
 
-        List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
+        List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput, customApiKey);
         List<WebTree> ranked = ranker.rank(trees);
 
         // 若「恐怖電影」軌道抓到的結果不足 10 筆（例如輸入《傻瓜》這類偏劇情/懸疑/非純恐怖片名），
@@ -142,7 +142,7 @@ public class SearchEngine {
             }
             if (!newlyAddedPages.isEmpty()) {
                 List<WebTree> mergedTrees = new ArrayList<>(trees);
-                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput));
+                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput, customApiKey));
                 ranked = ranker.rank(mergedTrees);
             }
         }
@@ -164,26 +164,26 @@ public class SearchEngine {
     }
 
     private List<WebTree> buildWebTreesParallel(
-        List<WebPage> pages, List<String> scoringTerms, boolean preferChineseOnEnglishQuery
+        List<WebPage> pages, List<String> scoringTerms, boolean preferChineseOnEnglishQuery, String customApiKey
     ) {
         long deadline = System.currentTimeMillis() + CRAWL_DEADLINE_MS;
         List<CompletableFuture<WebTree>> futures = new ArrayList<>();
 
         for (int i = 0; i < pages.size(); i++) {
             final WebPage rootPage = pages.get(i);
-            // 前 12 個候選主網頁執行真實子網頁 Fetch 與排序，兼顧深度與整體回應速度
+            // 前 12 個候選主網頁執行真實子網頁 Fetch 與排序
             final boolean allowSubFetch = (i < 12);
 
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
-                List<String> subLinks = List.of();
+                List<WebPage> candidateSubPages = new ArrayList<>();
 
                 if (rootPage.getSnippet() != null) {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                if (System.currentTimeMillis() < deadline - 300) {
-                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl());
+                if (System.currentTimeMillis() < deadline - 400) {
+                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2000);
                     if (rootDoc != null) {
                         String fetchedTitle = htmlHandler.getTitle(rootDoc);
                         if (!fetchedTitle.isEmpty()) {
@@ -203,8 +203,10 @@ public class SearchEngine {
                             }
                         }
 
-                        if (allowSubFetch && System.currentTimeMillis() < deadline - 450) {
-                            subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 4);
+                        if (allowSubFetch) {
+                            for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4)) {
+                                candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
+                            }
                         }
                     }
                 }
@@ -217,54 +219,60 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
 
-                // 若主網頁為 SPA 動態網站 (如 vocus.cc / LINE TODAY / Netflix) 導致 HTML 殼裡沒有 <a> 子連結，
-                // 僅對前 6 名主結果，依該網頁自身的標題核心主題自動查詢 3 個專屬延伸閱讀 URL 再進行真實 Fetch 與計分
-                if (tree.getScore() > 0 && subLinks.isEmpty() && allowSubFetch && System.currentTimeMillis() < deadline - 1200) {
+                // 2. 若主網頁為 SPA 動態網站（如 vocus.cc / LINE TODAY / Netflix）導致 HTML 殼裡抓不到子連結，
+                //    依該網頁自身的片名/核心主題查詢專屬延伸閱讀候選頁面，並傳入 customApiKey
+                if (tree.getScore() > 0 && candidateSubPages.isEmpty() && allowSubFetch && System.currentTimeMillis() < deadline - 800) {
                     String topicSeed = extractTopicFromTitle(rootPage.getTitle());
                     if (!topicSeed.isEmpty()) {
-                        List<WebPage> topicRelated = tavilyQuery.query(topicSeed + " 影評 解析", 3);
-                        List<String> fallbackSubUrls = new ArrayList<>();
+                        List<WebPage> topicRelated = tavilyQuery.query(topicSeed + " 影評 解析", 4, customApiKey);
                         for (WebPage p : topicRelated) {
                             if (p.getUrl() != null && !p.getUrl().equals(rootPage.getUrl())) {
-                                fallbackSubUrls.add(p.getUrl());
+                                candidateSubPages.add(p);
                             }
                         }
-                        subLinks = fallbackSubUrls;
                     }
                 }
 
-                // 2. 若主節點有效且有自身子連結，平行 Fetch 子頁面、真實計分並以 PriorityQueue 擇優排序
-                if (tree.getScore() > 0 && !subLinks.isEmpty() && System.currentTimeMillis() < deadline - 200) {
+                // 3. 平行去 Fetch 每個候選子網頁的真實 HTML 內容、獨立計分，並以 PriorityQueue 選出最高分的 2 篇
+                if (tree.getScore() > 0 && !candidateSubPages.isEmpty()) {
                     List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
-                    for (String subUrl : subLinks) {
-                        if (tree.getVisited().contains(subUrl)) continue;
+                    for (WebPage rawChild : candidateSubPages) {
+                        String subUrl = rawChild.getUrl();
+                        if (subUrl == null || tree.getVisited().contains(subUrl)) continue;
                         tree.getVisited().add(subUrl);
 
                         subFutures.add(CompletableFuture.supplyAsync(() -> {
-                            Document subDoc = htmlHandler.fetch(subUrl, 1800);
-                            if (subDoc == null) return null;
-
-                            String subTitle = htmlHandler.getTitle(subDoc);
-                            if (subTitle.isEmpty()) return null;
-
-                            String subMeta = htmlHandler.getMetaDescription(subDoc);
-                            String subBody = htmlHandler.getBodyText(subDoc);
-
-                            WebPage childPage = new WebPage(subUrl, subTitle, subMeta);
-                            childPage.setContent(subMeta + " " + subBody);
-                            // 子網頁依真實標題與內文計算影視/恐怖關聯度，並交由 PriorityQueue 排序
-                            childPage.computeSubPageScore(keywordList);
-                            if (preferChineseOnEnglishQuery) {
-                                childPage.applyChineseAffinityBoost();
+                            // 嘗試真實連線抓取子網頁完整標題與內文；若該站防爬蟲擋 Jsoup (403)，仍保留其已有標題與摘要進行計分
+                            if (System.currentTimeMillis() < deadline - 150) {
+                                Document subDoc = htmlHandler.fetch(subUrl, 1600);
+                                if (subDoc != null) {
+                                    String subTitle = htmlHandler.getTitle(subDoc);
+                                    if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
+                                    String subMeta = htmlHandler.getMetaDescription(subDoc);
+                                    String subBody = htmlHandler.getBodyText(subDoc);
+                                    rawChild.setContent(subMeta + " " + subBody);
+                                    if (rawChild.getSnippet().isEmpty() && !subMeta.isEmpty()) {
+                                        rawChild.setSnippet(cleanSnippetText(subMeta));
+                                    }
+                                }
                             }
-                            return childPage.getScore() > 0 ? new WebNode(childPage) : null;
+
+                            if (rawChild.getTitle() == null || rawChild.getTitle().isBlank()) {
+                                return null;
+                            }
+
+                            rawChild.computeSubPageScore(keywordList);
+                            if (preferChineseOnEnglishQuery) {
+                                rawChild.applyChineseAffinityBoost();
+                            }
+                            return rawChild.getScore() > 0 ? new WebNode(rawChild) : null;
                         }, crawlerPool));
                     }
 
                     List<WebNode> candidateNodes = subFutures.stream()
                         .map(f -> {
                             try {
-                                long remain = Math.max(200L, deadline - System.currentTimeMillis());
+                                long remain = Math.max(300L, deadline - System.currentTimeMillis());
                                 return f.get(remain, TimeUnit.MILLISECONDS);
                             } catch (Exception e) {
                                 return null;
@@ -273,7 +281,7 @@ public class SearchEngine {
                         .filter(Objects::nonNull)
                         .toList();
 
-                    // 利用 WebTree 內的 PriorityQueue 最大堆積選出該主網頁分數最高的 2 個真實子頁面
+                    // 利用 WebTree 內的 PriorityQueue 最大堆積選出該主網頁分數最高的 2 個子頁面
                     tree.selectTopChildren(candidateNodes);
                 }
 
