@@ -220,7 +220,20 @@ public class QueryExpander {
             || lower.contains("สยองขวัญ")
             || lower.contains("horor")
             || lower.contains("terror")
-            || lower.contains("horreur");
+            || lower.contains("horreur")
+            // 若使用者已明確指定「線上看 / 哪裡看 / 介紹 / 影評 / 劇情 / 維基」等具體意圖詞，
+            // 直接保留原詞檢索，避免硬加「恐怖電影」導致漏掉 Netflix 官方片單或維基百科
+            || lower.contains("線上看")
+            || lower.contains("哪裡看")
+            || lower.contains("串流")
+            || lower.contains("介紹")
+            || lower.contains("劇情")
+            || lower.contains("影評")
+            || lower.contains("解析")
+            || lower.contains("維基")
+            || lower.contains("wiki")
+            || lower.contains("netflix")
+            || lower.contains("watch");
     }
 
     private String sanitize(String input) {

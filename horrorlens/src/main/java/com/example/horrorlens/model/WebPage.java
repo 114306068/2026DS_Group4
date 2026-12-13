@@ -174,10 +174,10 @@ public class WebPage {
             || lowerTitle.contains("劇情") || lowerTitle.contains("維基");
 
         if (wantsToWatch && isStreamingSite) {
-            return 55.0; // 查「線上看 / 哪裡看」時，把正版串流平台直接推上第一名
+            return 110.0; // 查「線上看 / 哪裡看」時，壓倒性將正版串流平台推上 FILM #01
         }
         if (wantsInfo && isWikiOrReviewSite) {
-            return 35.0; // 查「介紹 / 劇情 / 影評」時，把維基、IMDb 與深度影評推上最前排
+            return 75.0; // 查「介紹 / 劇情 / 影評」時，將維基、IMDb 與深度影評推上最前排
         }
         return 0.0;
     }
