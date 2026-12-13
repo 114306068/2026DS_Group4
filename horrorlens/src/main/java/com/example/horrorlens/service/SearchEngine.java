@@ -217,7 +217,23 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
 
-                // 2. 若主節點有效且有自身子連結，平行 Fetch 該主網頁自己的子頁面、真實計分並以 PriorityQueue 擇優排序
+                // 若主網頁為 SPA 動態網站 (如 vocus.cc / LINE TODAY / Netflix) 導致 HTML 殼裡沒有 <a> 子連結，
+                // 僅對前 6 名主結果，依該網頁自身的標題核心主題自動查詢 3 個專屬延伸閱讀 URL 再進行真實 Fetch 與計分
+                if (tree.getScore() > 0 && subLinks.isEmpty() && allowSubFetch && System.currentTimeMillis() < deadline - 1200) {
+                    String topicSeed = extractTopicFromTitle(rootPage.getTitle());
+                    if (!topicSeed.isEmpty()) {
+                        List<WebPage> topicRelated = tavilyQuery.query(topicSeed + " 影評 解析", 3);
+                        List<String> fallbackSubUrls = new ArrayList<>();
+                        for (WebPage p : topicRelated) {
+                            if (p.getUrl() != null && !p.getUrl().equals(rootPage.getUrl())) {
+                                fallbackSubUrls.add(p.getUrl());
+                            }
+                        }
+                        subLinks = fallbackSubUrls;
+                    }
+                }
+
+                // 2. 若主節點有效且有自身子連結，平行 Fetch 子頁面、真實計分並以 PriorityQueue 擇優排序
                 if (tree.getScore() > 0 && !subLinks.isEmpty() && System.currentTimeMillis() < deadline - 200) {
                     List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
                     for (String subUrl : subLinks) {
@@ -282,6 +298,19 @@ public class SearchEngine {
             rootPage.applyChineseAffinityBoost();
         }
         return fallback;
+    }
+
+    /**
+     * 從主網頁標題中萃取出核心片名或主題（如優先取《片名》或前半段主標），供 SPA 網頁探索專屬延伸閱讀
+     */
+    private String extractTopicFromTitle(String title) {
+        if (title == null || title.isBlank()) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("《([^》]{1,15})》").matcher(title);
+        if (m.find()) {
+            return m.group(1).trim();
+        }
+        String clean = title.split("[|｜\\-—–:：]")[0].trim();
+        return clean.length() > 16 ? clean.substring(0, 16).trim() : clean;
     }
 
     /**
