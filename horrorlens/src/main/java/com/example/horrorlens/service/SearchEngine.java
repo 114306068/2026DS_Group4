@@ -203,29 +203,36 @@ public class SearchEngine {
 
                         if (allowSubCrawl && System.currentTimeMillis() < deadline - 500) {
                             List<String> subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 4);
-                            List<WebNode> candidateNodes = new ArrayList<>();
+                            List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
 
                             for (String subUrl : subLinks) {
-                                if (tree.getVisited().contains(subUrl) || System.currentTimeMillis() >= deadline - 250) {
-                                    break;
-                                }
+                                if (tree.getVisited().contains(subUrl)) continue;
                                 tree.getVisited().add(subUrl);
 
-                                Document subDoc = htmlHandler.fetch(subUrl);
-                                if (subDoc == null) continue;
+                                subFutures.add(CompletableFuture.supplyAsync(() -> {
+                                    if (System.currentTimeMillis() >= deadline - 200) return null;
+                                    Document subDoc = htmlHandler.fetch(subUrl);
+                                    if (subDoc == null) return null;
 
-                                String subTitle = htmlHandler.getTitle(subDoc);
-                                if (subTitle.isEmpty()) subTitle = subUrl;
-                                String subBody = htmlHandler.getMetaDescription(subDoc) + " " + htmlHandler.getBodyText(subDoc);
+                                    String subTitle = htmlHandler.getTitle(subDoc);
+                                    if (subTitle.isEmpty()) subTitle = subUrl;
+                                    String subBody = htmlHandler.getMetaDescription(subDoc) + " " + htmlHandler.getBodyText(subDoc);
 
-                                WebPage childPage = new WebPage(subUrl, subTitle, "");
-                                childPage.setContent(subBody);
-                                childPage.computeScore(keywordList, scoringTerms);
-                                if (preferChineseOnEnglishQuery) {
-                                    childPage.applyChineseAffinityBoost();
-                                }
-                                candidateNodes.add(new WebNode(childPage));
+                                    WebPage childPage = new WebPage(subUrl, subTitle, "");
+                                    childPage.setContent(subBody);
+                                    // 子網頁為「延伸閱讀推薦」，改以電影/恐怖領域語境計分（不強迫命中原始查詢詞，避免同系列/同網站其他恐怖片影評被淘汰）
+                                    childPage.computeScore(keywordList, List.of());
+                                    if (preferChineseOnEnglishQuery) {
+                                        childPage.applyChineseAffinityBoost();
+                                    }
+                                    return new WebNode(childPage);
+                                }, crawlerPool).completeOnTimeout(null, 2200L, TimeUnit.MILLISECONDS));
                             }
+
+                            List<WebNode> candidateNodes = subFutures.stream()
+                                .map(CompletableFuture::join)
+                                .filter(Objects::nonNull)
+                                .toList();
                             tree.selectTopChildren(candidateNodes);
                         }
                     }
