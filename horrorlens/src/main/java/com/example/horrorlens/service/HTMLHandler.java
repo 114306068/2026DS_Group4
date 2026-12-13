@@ -28,6 +28,8 @@ public class HTMLHandler {
         "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|/wp-admin|/wp-login|javascript:|mailto:|tel:|#)"
     );
 
+    public record LinkItem(String url, String title) {}
+
     public Document fetch(String url) {
         if (url == null || url.isBlank()) return null;
         try {
@@ -71,33 +73,41 @@ public class HTMLHandler {
      * 從主網頁精準提取「延伸閱讀 / 相關文章」同站或影視關聯連結
      */
     public List<String> getSubLinks(Document doc, String baseUrl, int limit) {
+        return getSubLinkItems(doc, baseUrl, limit).stream().map(LinkItem::url).toList();
+    }
+
+    /**
+     * 直接從已抓回的主網頁 DOM 中提取「延伸閱讀 / 相關文章」的網址與標題（零額外 HTTP 請求，0ms 完成）
+     */
+    public List<LinkItem> getSubLinkItems(Document doc, String baseUrl, int limit) {
         if (doc == null || baseUrl == null || limit <= 0) {
             return List.of();
         }
 
-        Set<String> candidates = new LinkedHashSet<>();
+        List<LinkItem> results = new ArrayList<>();
+        Set<String> seenUrls = new LinkedHashSet<>();
         String normalizedBase = normalizeUrl(baseUrl);
         String baseHost = extractHost(normalizedBase);
 
-        // 第一優先：明確標示「延伸閱讀 / 相關文章 / related / recommend」的區塊連結
+        // 第一優先：明確標示「延伸閱讀 / 相關文章 / related / recommend / entry-content」的區塊連結
         Elements priorityLinks = doc.select(
             "[class*=related] a[href], [id*=related] a[href], " +
             "[class*=recommend] a[href], [class*=yarpp] a[href], " +
             "article a[href], .entry-content a[href], .post-content a[href], main a[href]"
         );
-        collectValidLinks(priorityLinks, normalizedBase, baseHost, candidates, limit);
+        collectValidLinkItems(priorityLinks, normalizedBase, baseHost, seenUrls, results, limit);
 
-        // 第二優先：若上述區塊不足，掃描全頁所有 <a> 連結（自動排除導覽列/頁尾與分類標籤頁）
-        if (candidates.size() < limit) {
+        // 第二優先：若上述區塊不足，掃描全頁所有 <a> 連結（自動排除無意義短按鈕）
+        if (results.size() < limit) {
             Elements allLinks = doc.select("a[href]");
-            collectValidLinks(allLinks, normalizedBase, baseHost, candidates, limit);
+            collectValidLinkItems(allLinks, normalizedBase, baseHost, seenUrls, results, limit);
         }
 
-        return new ArrayList<>(candidates);
+        return results;
     }
 
-    private void collectValidLinks(
-        Elements links, String normalizedBase, String baseHost, Set<String> out, int limit
+    private void collectValidLinkItems(
+        Elements links, String normalizedBase, String baseHost, Set<String> seenUrls, List<LinkItem> out, int limit
     ) {
         for (Element link : links) {
             if (out.size() >= limit) break;
@@ -106,16 +116,16 @@ public class HTMLHandler {
             if (absUrl.isEmpty() || !absUrl.startsWith("http")) continue;
 
             String cleanUrl = normalizeUrl(absUrl);
-            if (cleanUrl.equals(normalizedBase)) continue;
+            if (cleanUrl.equals(normalizedBase) || seenUrls.contains(cleanUrl)) continue;
             if (NOISE_PATH_PATTERN.matcher(cleanUrl).find()) continue;
 
             String linkHost = extractHost(cleanUrl);
-            // 僅保留同網域（站內延伸閱讀）的實質文章頁（排除純首頁 "/"）
             if (!baseHost.isEmpty() && baseHost.equals(linkHost) && hasMeaningfulArticlePath(cleanUrl)) {
                 String anchorText = link.text().trim();
-                // 過濾掉「上一頁 / 下一頁 / 首頁 / Read more」這類無意義短按鈕，保留有文章標題的連結
-                if (anchorText.length() >= 4 && !anchorText.matches("(?i)(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回)")) {
-                    out.add(cleanUrl);
+                if (anchorText.length() >= 5 && anchorText.length() <= 80
+                    && !anchorText.matches("(?i).*(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享).*")) {
+                    seenUrls.add(cleanUrl);
+                    out.add(new LinkItem(cleanUrl, anchorText));
                 }
             }
         }

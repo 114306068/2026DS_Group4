@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 4500L;
+    private static final long CRAWL_DEADLINE_MS = 2600L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -170,7 +170,6 @@ public class SearchEngine {
 
         for (int i = 0; i < pages.size(); i++) {
             final WebPage rootPage = pages.get(i);
-            final boolean allowSubCrawl = (i < 14); // 擴大至前 14 筆候選頁面皆抓取關聯延伸子頁
 
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
@@ -179,8 +178,7 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 若距離全域截止時間已不足 400ms，直接採用 Tavily 摘要計分不再發起額外 HTTP 請求
-                if (System.currentTimeMillis() < deadline - 400) {
+                if (System.currentTimeMillis() < deadline - 300) {
                     Document rootDoc = htmlHandler.fetch(rootPage.getUrl());
                     if (rootDoc != null) {
                         String fetchedTitle = htmlHandler.getTitle(rootDoc);
@@ -201,40 +199,23 @@ public class SearchEngine {
                             }
                         }
 
-                        if (allowSubCrawl && System.currentTimeMillis() < deadline - 500) {
-                            List<String> subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 4);
-                            List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
+                        // 直接從已抓回的 DOM 提取站內延伸閱讀（零額外 HTTP 請求，毫秒級完成且絕不超時）
+                        List<HTMLHandler.LinkItem> subItems = htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4);
+                        List<WebNode> candidateNodes = new ArrayList<>();
+                        for (HTMLHandler.LinkItem item : subItems) {
+                            if (tree.getVisited().contains(item.url())) continue;
+                            tree.getVisited().add(item.url());
 
-                            for (String subUrl : subLinks) {
-                                if (tree.getVisited().contains(subUrl)) continue;
-                                tree.getVisited().add(subUrl);
-
-                                subFutures.add(CompletableFuture.supplyAsync(() -> {
-                                    if (System.currentTimeMillis() >= deadline - 200) return null;
-                                    Document subDoc = htmlHandler.fetch(subUrl);
-                                    if (subDoc == null) return null;
-
-                                    String subTitle = htmlHandler.getTitle(subDoc);
-                                    if (subTitle.isEmpty()) subTitle = subUrl;
-                                    String subBody = htmlHandler.getMetaDescription(subDoc) + " " + htmlHandler.getBodyText(subDoc);
-
-                                    WebPage childPage = new WebPage(subUrl, subTitle, "");
-                                    childPage.setContent(subBody);
-                                    // 子網頁為「延伸閱讀推薦」，改以電影/恐怖領域語境計分（不強迫命中原始查詢詞，避免同系列/同網站其他恐怖片影評被淘汰）
-                                    childPage.computeScore(keywordList, List.of());
-                                    if (preferChineseOnEnglishQuery) {
-                                        childPage.applyChineseAffinityBoost();
-                                    }
-                                    return new WebNode(childPage);
-                                }, crawlerPool).completeOnTimeout(null, 2200L, TimeUnit.MILLISECONDS));
+                            WebPage childPage = new WebPage(item.url(), item.title(), "");
+                            // 賦予同站影評基礎語境，並依延伸閱讀標題計算關聯分數
+                            childPage.setContent(item.title() + " 電影 影評 延伸閱讀");
+                            childPage.computeScore(keywordList, List.of());
+                            if (preferChineseOnEnglishQuery) {
+                                childPage.applyChineseAffinityBoost();
                             }
-
-                            List<WebNode> candidateNodes = subFutures.stream()
-                                .map(CompletableFuture::join)
-                                .filter(Objects::nonNull)
-                                .toList();
-                            tree.selectTopChildren(candidateNodes);
+                            candidateNodes.add(new WebNode(childPage));
                         }
+                        tree.selectTopChildren(candidateNodes);
                     }
                 }
 
