@@ -152,10 +152,36 @@ public class SearchEngine {
         }
 
         List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
+        enrichRelatedChildrenIfEmpty(finalResults);
+
         if (usingDefaultKey && !finalResults.isEmpty()) {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), finalResults));
         }
         return finalResults;
+    }
+
+    /**
+     * 若部分主網頁因 SPA 動態渲染無法從 DOM 抽到站內連結，自動從同批高關聯搜尋結果中配對最多 2 篇延伸影評
+     */
+    private void enrichRelatedChildrenIfEmpty(List<WebTree> results) {
+        if (results == null || results.size() < 2) return;
+        for (int i = 0; i < results.size(); i++) {
+            WebTree current = results.get(i);
+            if (!current.getRoot().getChildren().isEmpty()) continue;
+
+            List<WebNode> relatedCandidates = new ArrayList<>();
+            for (int j = 0; j < results.size() && relatedCandidates.size() < 2; j++) {
+                if (i == j) continue;
+                WebPage other = results.get(j).getRoot().getPage();
+                if (other == null || other.getScore() <= 0 || current.getVisited().contains(other.getUrl())) continue;
+
+                current.getVisited().add(other.getUrl());
+                WebPage childCopy = new WebPage(other.getUrl(), other.getTitle(), other.getSnippet());
+                childCopy.setScore(other.getScore());
+                relatedCandidates.add(new WebNode(childCopy));
+            }
+            current.selectTopChildren(relatedCandidates);
+        }
     }
 
     public QueryExpander.DetectedQuery analyzeQuery(String rawQuery) {
@@ -173,6 +199,7 @@ public class SearchEngine {
 
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
+                List<HTMLHandler.LinkItem> extractedSubItems = List.of();
 
                 if (rootPage.getSnippet() != null) {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
@@ -199,23 +226,8 @@ public class SearchEngine {
                             }
                         }
 
-                        // 直接從已抓回的 DOM 提取站內延伸閱讀（零額外 HTTP 請求，毫秒級完成且絕不超時）
-                        List<HTMLHandler.LinkItem> subItems = htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4);
-                        List<WebNode> candidateNodes = new ArrayList<>();
-                        for (HTMLHandler.LinkItem item : subItems) {
-                            if (tree.getVisited().contains(item.url())) continue;
-                            tree.getVisited().add(item.url());
-
-                            WebPage childPage = new WebPage(item.url(), item.title(), "");
-                            // 賦予同站影評基礎語境，並依延伸閱讀標題計算關聯分數
-                            childPage.setContent(item.title() + " 電影 影評 延伸閱讀");
-                            childPage.computeScore(keywordList, List.of());
-                            if (preferChineseOnEnglishQuery) {
-                                childPage.applyChineseAffinityBoost();
-                            }
-                            candidateNodes.add(new WebNode(childPage));
-                        }
-                        tree.selectTopChildren(candidateNodes);
+                        // 先暫存從 DOM 提取的站內延伸閱讀，等主樹計分完再掛載，避免分數被 computeNodeScore 覆蓋
+                        extractedSubItems = htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4);
                     }
                 }
 
@@ -225,6 +237,24 @@ public class SearchEngine {
                     tree.computeScore(keywordList, scoringTerms);
                     rootPage.applyChineseAffinityBoost();
                 }
+
+                if (!extractedSubItems.isEmpty()) {
+                    List<WebNode> candidateNodes = new ArrayList<>();
+                    for (HTMLHandler.LinkItem item : extractedSubItems) {
+                        if (tree.getVisited().contains(item.url())) continue;
+                        tree.getVisited().add(item.url());
+
+                        WebPage childPage = new WebPage(item.url(), item.title(), "");
+                        childPage.setContent(item.title() + " 電影 影評 延伸閱讀");
+                        childPage.computeScore(keywordList, List.of());
+                        if (preferChineseOnEnglishQuery) {
+                            childPage.applyChineseAffinityBoost();
+                        }
+                        candidateNodes.add(new WebNode(childPage));
+                    }
+                    tree.selectTopChildren(candidateNodes);
+                }
+
                 return tree;
             }, crawlerPool).completeOnTimeout(buildFallbackTree(rootPage, scoringTerms, preferChineseOnEnglishQuery), CRAWL_DEADLINE_MS, TimeUnit.MILLISECONDS);
 
