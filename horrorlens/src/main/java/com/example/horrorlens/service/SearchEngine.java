@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 3200L;
+    private static final long CRAWL_DEADLINE_MS = 4500L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -170,7 +170,7 @@ public class SearchEngine {
 
         for (int i = 0; i < pages.size(); i++) {
             final WebPage rootPage = pages.get(i);
-            final boolean allowSubCrawl = (i < 6); // 僅前 6 筆高順位候選抓取關聯子頁，大幅減少 HTTP 請求數
+            final boolean allowSubCrawl = (i < 14); // 擴大至前 14 筆候選頁面皆抓取關聯延伸子頁
 
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
@@ -201,12 +201,12 @@ public class SearchEngine {
                             }
                         }
 
-                        if (allowSubCrawl && System.currentTimeMillis() < deadline - 800) {
-                            List<String> subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 1);
+                        if (allowSubCrawl && System.currentTimeMillis() < deadline - 500) {
+                            List<String> subLinks = htmlHandler.getSubLinks(rootDoc, rootPage.getUrl(), 4);
                             List<WebNode> candidateNodes = new ArrayList<>();
 
                             for (String subUrl : subLinks) {
-                                if (tree.getVisited().contains(subUrl) || System.currentTimeMillis() >= deadline - 300) {
+                                if (tree.getVisited().contains(subUrl) || System.currentTimeMillis() >= deadline - 250) {
                                     break;
                                 }
                                 tree.getVisited().add(subUrl);
