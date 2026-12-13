@@ -182,7 +182,9 @@ public class QueryExpander {
         }
         String coreTitle = rawClean.replaceAll("(?i)(線上看|哪裡看|哪里看|串流|正版|片源|watch|streaming)", "").trim();
         if (coreTitle.isEmpty()) return "";
-        return coreTitle + " (site:netflix.com OR site:hamivideo.hinet.net OR site:myvideo.net.tw OR site:disneyplus.com OR site:video.friday.tw)";
+        // 加上書名號精準鎖定片名，避免 HamiVideo 頁尾推薦《咒怨》導致無關電影混入
+        boolean hasCjk = coreTitle.matches(".*[\\u4E00-\\u9FFF].*");
+        return hasCjk ? ("\"《" + coreTitle + "》\" 線上看") : ("\"" + coreTitle + "\" streaming");
     }
 
     private String formatExactEntityIfShortLatin(String text) {

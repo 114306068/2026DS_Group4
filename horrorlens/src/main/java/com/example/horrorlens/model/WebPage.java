@@ -138,7 +138,8 @@ public class WebPage {
 
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
-        double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment;
+        double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
+        double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation;
 
         // 門檻 1：完全沒有命中使用者輸入的核心詞，直接淘汰
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
@@ -157,6 +158,38 @@ public class WebPage {
         return this.score;
     }
 
+    /**
+     * 影音與串流平台稀疏內文補償 (Media Sparse-Content Compensation)：
+     * Netflix、YouTube、Disney+、HamiVideo 等非文字型平台多為 SPA 動態渲染，
+     * 爬蟲抓不到長篇內文，且標題極簡；只要標題精準命中查詢核心詞，即給予結構補償分，
+     * 避免被動輒三千字的長篇部落格影評在「字數次數」上完全碾壓。
+     */
+    private double computeMediaSparseContentCompensation(String safeTitle, String safeBody, int matchedDistinctTerms) {
+        if (matchedDistinctTerms == 0) return 0.0;
+
+        String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
+        boolean isStreaming = LEGAL_STREAMING_DOMAINS.stream().anyMatch(lowerUrl::contains);
+        boolean isVideoPlatform = lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be");
+
+        if (!isStreaming && !isVideoPlatform) {
+            return 0.0;
+        }
+
+        // 檢查查詢核心詞是否直接出現在標題中
+        boolean titleHit = countKeyword(safeTitle, safeTitle) > 0 && matchedDistinctTerms >= 1;
+        boolean isSparseBody = safeBody == null || safeBody.length() < 400;
+
+        double bonus = 0.0;
+        if (isStreaming) {
+            // 正版串流片單（Netflix / HamiVideo / MyVideo / Disney+）基礎可見度補償
+            bonus += isSparseBody ? 38.0 : 22.0;
+        } else if (isVideoPlatform) {
+            // YouTube 預告、影評解說影片補償（沒有長篇文字內文但極具參考價值）
+            bonus += isSparseBody ? 28.0 : 16.0;
+        }
+        return titleHit ? bonus : 0.0;
+    }
+
     private double computeIntentBoost(List<String> userQueryTerms, String safeTitle) {
         if (userQueryTerms == null || userQueryTerms.isEmpty()) return 0.0;
 
@@ -173,10 +206,15 @@ public class WebPage {
             || lowerTitle.contains("影評") || lowerTitle.contains("解析")
             || lowerTitle.contains("劇情") || lowerTitle.contains("維基");
 
-        if (wantsToWatch && isStreamingSite) {
-            return 110.0; // 查「線上看 / 哪裡看」時，壓倒性將正版串流平台推上 FILM #01
+        // 確認標題確實包含使用者要找的核心片名（避免搜《咒》卻把《牛首村》串流頁推上第一）
+        boolean titleMatchesCoreSubject = userQueryTerms.stream()
+            .filter(t -> !WATCH_INTENT_SIGNALS.contains(t.toLowerCase()) && !INFO_INTENT_SIGNALS.contains(t.toLowerCase()))
+            .anyMatch(t -> countKeyword(safeTitle, t) > 0);
+
+        if (wantsToWatch && isStreamingSite && titleMatchesCoreSubject) {
+            return 110.0; // 查「線上看 / 哪裡看」且標題確實是該片時，將正版串流平台推上 FILM #01
         }
-        if (wantsInfo && isWikiOrReviewSite) {
+        if (wantsInfo && isWikiOrReviewSite && titleMatchesCoreSubject) {
             return 75.0; // 查「介紹 / 劇情 / 影評」時，將維基、IMDb 與深度影評推上最前排
         }
         return 0.0;
