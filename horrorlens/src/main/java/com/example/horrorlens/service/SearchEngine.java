@@ -8,28 +8,41 @@ import jakarta.annotation.PreDestroy;
 import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Service;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 搜尋引擎核心協調模組 (SearchEngine - 極速版)：
- * 1. 內建 15 分鐘 LRU 搜尋結果快取：熱門片卷與重複查詢 0.01 秒瞬間秒開；
- * 2. 24 執行緒平行爬取 + 3.2 秒全域截止保護：不被單一慢速網站拖垮整體回應時間；
- * 3. 精準子頁面深度控制：僅對前 6 名高潛力頁面擴展關聯子頁，兼顧速度與樹狀深度。
+ * 搜尋引擎核心協調模組 (SearchEngine)：
+ * 直接解析每個主網頁內部的真實超連結（優先使用 Tavily 抓回的主網頁完整 Markdown 內部連結，
+ * 若無則由 Jsoup 補抓 DOM 內部連結），完全避開雲端機房遭 Cloudflare 擋掉的問題，
+ * 並以 WebTree 的 PriorityQueue 選出每個主網頁內部最高分的 2 篇子頁面。
  */
 @Service
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 6000L;
+    private static final long CRAWL_DEADLINE_MS = 4500L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
+
+    // 從主網頁完整 Markdown 內容中提取內部超連結 [錨點文字](https://...)
+    private static final Pattern MARKDOWN_LINK_PATTERN =
+        Pattern.compile("\\[([^\\]\\r\\n]{4,85})\\]\\((https?://[^\\s)\\r\\n]+)\\)");
+
+    private static final Pattern NOISE_URL_PATTERN = Pattern.compile(
+        "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|\\.jpg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$)"
+    );
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
 
@@ -49,7 +62,6 @@ public class SearchEngine {
     private final KeywordList keywordList;
     private final AiReranker aiReranker;
 
-    // 使用 CachedThreadPool 避免外層主網頁任務佔滿固定執行緒池，導致內層子網頁任務排隊死鎖 (Thread Pool Starvation)
     private final ExecutorService crawlerPool = Executors.newCachedThreadPool();
 
     public SearchEngine(
@@ -126,12 +138,10 @@ public class SearchEngine {
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
         }
 
-        List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput, customApiKey);
+        List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        // 若「恐怖電影」軌道抓到的結果不足 10 筆（例如輸入《傻瓜》這類偏劇情/懸疑/非純恐怖片名），
-        // 自動補抓「查詢詞 + 電影」軌道，且只對「新補進來尚未爬過的網頁」進行增量爬取，不重複計算第一輪！
-        boolean needsFallback = ranked.size() < 10 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
+        boolean needsFallback = ranked.size() < 6 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
         if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
             List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 15, customApiKey);
             List<WebPage> newlyAddedPages = new ArrayList<>();
@@ -142,7 +152,7 @@ public class SearchEngine {
             }
             if (!newlyAddedPages.isEmpty()) {
                 List<WebTree> mergedTrees = new ArrayList<>(trees);
-                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput, customApiKey));
+                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput));
                 ranked = ranker.rank(mergedTrees);
             }
         }
@@ -164,14 +174,12 @@ public class SearchEngine {
     }
 
     private List<WebTree> buildWebTreesParallel(
-        List<WebPage> pages, List<String> scoringTerms, boolean preferChineseOnEnglishQuery, String customApiKey
+        List<WebPage> pages, List<String> scoringTerms, boolean preferChineseOnEnglishQuery
     ) {
         long deadline = System.currentTimeMillis() + CRAWL_DEADLINE_MS;
         List<CompletableFuture<WebTree>> futures = new ArrayList<>();
 
-        for (int i = 0; i < pages.size(); i++) {
-            final WebPage rootPage = pages.get(i);
-
+        for (WebPage rootPage : pages) {
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
                 List<WebPage> candidateSubPages = new ArrayList<>();
@@ -180,33 +188,33 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 1. 抓取主網頁 HTML 與自身頁面內的子連結
-                Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2400);
-                if (rootDoc != null) {
-                    String fetchedTitle = htmlHandler.getTitle(rootDoc);
-                    if (!fetchedTitle.isEmpty()) {
-                        rootPage.setTitle(fetchedTitle);
-                    }
-                    String metaDesc = htmlHandler.getMetaDescription(rootDoc);
-                    String bodyText = htmlHandler.getBodyText(rootDoc);
-                    rootPage.setContent(metaDesc + " " + bodyText);
+                // 1. 優先從 Tavily 回傳的主網頁完整原始內容 (raw_content) 提取該網頁內部的真實超連結
+                String rawContent = rootPage.getContent();
+                if (rawContent != null && !rawContent.isEmpty()) {
+                    candidateSubPages.addAll(extractInternalLinksFromMarkdown(rawContent, rootPage.getUrl(), 5));
+                    rootPage.setContent(cleanSnippetText(rawContent));
+                }
 
-                    if (rootPage.getSnippet().length() < 40) {
-                        String fallback = !metaDesc.isEmpty() ? metaDesc : bodyText;
-                        if (!fallback.isEmpty()) {
-                            String cleanedFallback = cleanSnippetText(fallback);
-                            rootPage.setSnippet(
-                                cleanedFallback.length() > 180 ? cleanedFallback.substring(0, 180) + "..." : cleanedFallback
-                            );
+                // 2. 若 raw_content 為空或不足，再透過 Jsoup 補抓主網頁 DOM 內部連結
+                if (candidateSubPages.isEmpty()) {
+                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 1800);
+                    if (rootDoc != null) {
+                        String fetchedTitle = htmlHandler.getTitle(rootDoc);
+                        if (!fetchedTitle.isEmpty()) {
+                            rootPage.setTitle(fetchedTitle);
                         }
-                    }
-
-                    for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 4)) {
-                        candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
+                        String metaDesc = htmlHandler.getMetaDescription(rootDoc);
+                        String bodyText = htmlHandler.getBodyText(rootDoc);
+                        if (rootPage.getContent().isEmpty()) {
+                            rootPage.setContent(metaDesc + " " + bodyText);
+                        }
+                        for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 5)) {
+                            candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
+                        }
                     }
                 }
 
-                // 2. 完成主節點計分
+                // 3. 完成主節點計分
                 tree.computeScore(keywordList, scoringTerms);
                 if (preferChineseOnEnglishQuery) {
                     rootPage.applyChineseAffinityBoost();
@@ -214,49 +222,33 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
 
-                // 3. 平行去 Fetch 每個候選子網頁的真實 HTML 內容、獨立計分，並以 PriorityQueue 選出最高分的 2 篇
+                // 4. 對主網頁內部抓出的候選子頁面計分，並以 PriorityQueue 選出最高分的 2 篇
                 if (tree.getScore() > 0 && !candidateSubPages.isEmpty()) {
-                    List<CompletableFuture<WebNode>> subFutures = new ArrayList<>();
+                    List<WebNode> candidateNodes = new ArrayList<>();
                     for (WebPage rawChild : candidateSubPages) {
                         String subUrl = rawChild.getUrl();
                         if (subUrl == null || tree.getVisited().contains(subUrl)) continue;
                         tree.getVisited().add(subUrl);
 
-                        subFutures.add(CompletableFuture.supplyAsync(() -> {
-                            Document subDoc = htmlHandler.fetch(subUrl, 1800);
-                            if (subDoc != null) {
-                                String subTitle = htmlHandler.getTitle(subDoc);
-                                if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
-                                String subMeta = htmlHandler.getMetaDescription(subDoc);
-                                String subBody = htmlHandler.getBodyText(subDoc);
-                                rawChild.setContent(subMeta + " " + subBody);
-                                if (rawChild.getSnippet().isEmpty() && !subMeta.isEmpty()) {
-                                    rawChild.setSnippet(cleanSnippetText(subMeta));
-                                }
-                            }
+                        // 嘗試快速補抓子網頁內文（若對方防爬蟲擋掉則保留主網頁內文裡已抓到的真實連結標題計分）
+                        Document subDoc = htmlHandler.fetch(subUrl, 1200);
+                        if (subDoc != null) {
+                            String subTitle = htmlHandler.getTitle(subDoc);
+                            if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
+                            String subMeta = htmlHandler.getMetaDescription(subDoc);
+                            String subBody = htmlHandler.getBodyText(subDoc);
+                            rawChild.setContent(subMeta + " " + subBody);
+                        }
 
-                            if (rawChild.getTitle() == null || rawChild.getTitle().isBlank()) {
-                                return null;
-                            }
-
-                            rawChild.computeSubPageScore(keywordList);
-                            if (preferChineseOnEnglishQuery) {
-                                rawChild.applyChineseAffinityBoost();
-                            }
-                            return rawChild.getScore() > 0 ? new WebNode(rawChild) : null;
-                        }, crawlerPool));
-                    }
-
-                    List<WebNode> candidateNodes = new ArrayList<>();
-                    for (CompletableFuture<WebNode> f : subFutures) {
-                        try {
-                            WebNode node = f.get(2200, TimeUnit.MILLISECONDS);
-                            if (node != null) candidateNodes.add(node);
-                        } catch (Exception ignored) {
+                        rawChild.computeSubPageScore(keywordList);
+                        if (preferChineseOnEnglishQuery) {
+                            rawChild.applyChineseAffinityBoost();
+                        }
+                        if (rawChild.getScore() > 0) {
+                            candidateNodes.add(new WebNode(rawChild));
                         }
                     }
 
-                    // 利用 WebTree 內的 PriorityQueue 最大堆積選出該主網頁分數最高的 2 個子頁面
                     tree.selectTopChildren(candidateNodes);
                 }
 
@@ -269,7 +261,7 @@ public class SearchEngine {
         List<WebTree> results = new ArrayList<>();
         for (int i = 0; i < futures.size(); i++) {
             try {
-                long remain = Math.max(500L, deadline - System.currentTimeMillis());
+                long remain = Math.max(400L, deadline - System.currentTimeMillis());
                 WebTree t = futures.get(i).get(remain, TimeUnit.MILLISECONDS);
                 if (t != null) results.add(t);
             } catch (Exception e) {
@@ -277,6 +269,50 @@ public class SearchEngine {
             }
         }
         return results;
+    }
+
+    /**
+     * 從主網頁完整 Markdown 內容中，提取該網頁內部的真實超連結（優先同網域延伸文章，其次文內關聯影視連結）
+     */
+    private List<WebPage> extractInternalLinksFromMarkdown(String markdown, String rootUrl, int limit) {
+        List<WebPage> sameHostLinks = new ArrayList<>();
+        List<WebPage> otherLinks = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+
+        String normalizedRoot = normalizeUrl(rootUrl);
+        seen.add(normalizedRoot);
+        String rootHost = extractHost(normalizedRoot);
+
+        Matcher m = MARKDOWN_LINK_PATTERN.matcher(markdown);
+        while (m.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 3) {
+            String anchor = cleanSnippetText(m.group(1));
+            String href = normalizeUrl(m.group(2).trim());
+
+            if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) continue;
+            if (anchor.length() < 4 || anchor.startsWith("http") || anchor.startsWith("![")) continue;
+            if (anchor.matches("(?i)^(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享|點此|這裡|連結|查看更多).*")) {
+                continue;
+            }
+
+            String linkHost = extractHost(href);
+            if (!hasArticlePath(href)) continue;
+
+            seen.add(href);
+            if (!rootHost.isEmpty() && rootHost.equals(linkHost)) {
+                sameHostLinks.add(new WebPage(href, anchor, ""));
+            } else if (!linkHost.isEmpty()) {
+                otherLinks.add(new WebPage(href, anchor, ""));
+            }
+        }
+
+        List<WebPage> combined = new ArrayList<>(sameHostLinks);
+        if (combined.size() < limit) {
+            for (WebPage p : otherLinks) {
+                if (combined.size() >= limit) break;
+                combined.add(p);
+            }
+        }
+        return combined.size() > limit ? combined.subList(0, limit) : combined;
     }
 
     private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
@@ -290,12 +326,38 @@ public class SearchEngine {
         return fallback;
     }
 
-    /**
-     * 強力清洗摘要中的 HTML 殘留屬性標籤 (如 property="og:description">)、Read more 與網頁無障礙跳轉雜訊
-     */
+    private String normalizeUrl(String url) {
+        int hashIdx = url.indexOf('#');
+        String noHash = hashIdx != -1 ? url.substring(0, hashIdx) : url;
+        return noHash.endsWith("/") && noHash.length() > 8
+            ? noHash.substring(0, noHash.length() - 1)
+            : noHash;
+    }
+
+    private String extractHost(String url) {
+        try {
+            String host = URI.create(url).getHost();
+            return host != null ? host.toLowerCase() : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private boolean hasArticlePath(String url) {
+        try {
+            URI uri = URI.create(url);
+            String path = uri.getPath();
+            return path != null && path.length() > 2 && !"/".equals(path);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private String cleanSnippetText(String raw) {
         if (raw == null) return "";
-        return raw.replaceAll("(?i)(read\\s*more\"?\\s*)?(property|name|content)\\s*=\\s*\"[^\"]*\"\\s*>?", " ")
+        return raw.replaceAll("!\\[[^\\]]*\\]\\([^)]*\\)", " ")
+                  .replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1")
+                  .replaceAll("(?i)(read\\s*more\"?\\s*)?(property|name|content)\\s*=\\s*\"[^\"]*\"\\s*>?", " ")
                   .replaceAll("<[^>]+>", " ")
                   .replaceAll("跳至主要內容|Skip to (main )?content|內容目錄\\s*Toggle", " ")
                   .replaceAll("(^|\\s)#+\\s*", " ")

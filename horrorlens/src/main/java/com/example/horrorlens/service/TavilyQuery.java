@@ -18,8 +18,8 @@ import java.util.Map;
 
 /**
  * 搜尋結果取得模組 (TavilyQuery)：
- * 串接 Tavily Search API，保留 YouTube、Instagram、Threads、TikTok 等影音與社群平台結果，
- * 僅排除純圖片/PDF 二進位檔案。
+ * 串接 Tavily Search API，並啟用 include_raw_content 取得主網頁真實完整內文與內部超連結，
+ * 徹底避開雲端機房 IP 遭 Cloudflare/WAF 封鎖導致抓不到主網頁內部子連結的問題。
  */
 @Service
 public class TavilyQuery {
@@ -58,6 +58,7 @@ public class TavilyQuery {
             Map<String, Object> body = new HashMap<>();
             body.put("query", searchQuery);
             body.put("search_depth", "basic");
+            body.put("include_raw_content", "markdown");
             body.put("max_results", maxResults);
 
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
@@ -75,9 +76,14 @@ public class TavilyQuery {
                         String resultUrl = map.get("url") != null ? map.get("url").toString() : "";
                         String title = map.get("title") != null ? map.get("title").toString() : "未命名網頁";
                         String snippet = map.get("content") != null ? map.get("content").toString() : "";
+                        String rawContent = map.get("raw_content") != null ? map.get("raw_content").toString() : "";
 
                         if (!resultUrl.isEmpty() && !isBinaryAsset(resultUrl)) {
-                            pages.add(new WebPage(resultUrl, title, snippet));
+                            WebPage page = new WebPage(resultUrl, title, snippet);
+                            if (!rawContent.isEmpty()) {
+                                page.setContent(rawContent);
+                            }
+                            pages.add(page);
                         }
                     }
                 }
@@ -89,9 +95,6 @@ public class TavilyQuery {
         return pages;
     }
 
-    /**
-     * 僅排除純圖片與 PDF 檔案；完整保留 YouTube、Instagram、Threads、TikTok 等社群與影音連結
-     */
     private boolean isBinaryAsset(String url) {
         String lower = url.toLowerCase();
         return lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".png") || lower.endsWith(".gif");
