@@ -38,9 +38,9 @@ public class WebPage {
     );
 
     private static final List<String> PIRACY_SIGNALS = List.of(
-        "gimy", "xiaoya", "小鴨", "劇迷", "楓林網", "imaple", "94i", "泥巴影院",
-        "努努影院", "movieffm", "olevod", "duboku", "獨播庫", "人人影視",
-        "bd高清", "hd中字", "hd1080p", "免費線上看", "線上看小鴨", "無刪減版"
+        "gimy", "xiaoya", "xiaoyakankan", "小鴨", "小鴨看看", "劇迷", "楓林網", "imaple",
+        "94i", "泥巴影院", "努努影院", "movieffm", "olevod", "duboku", "獨播庫", "人人影視",
+        "bd高清", "hd中字", "hd1080p", "720p", "1080p", "线路", "免費線上看", "線上看小鴨", "無刪減版"
     );
 
     private static final List<String> WATCH_INTENT_SIGNALS = List.of(
@@ -137,6 +137,12 @@ public class WebPage {
         }
 
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
+        // 偵測到盜版線上看網域或線路標記，直接歸零淘汰，絕不顯示在搜尋結果中
+        if (domainAdjustment <= -25.0) {
+            this.score = 0.0;
+            return 0.0;
+        }
+
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
         double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation;
