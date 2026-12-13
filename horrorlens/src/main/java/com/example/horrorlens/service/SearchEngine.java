@@ -38,7 +38,11 @@ public class SearchEngine {
 
     // 從主網頁完整 Markdown 內容中提取內部超連結 [錨點文字](https://...)
     private static final Pattern MARKDOWN_LINK_PATTERN =
-        Pattern.compile("\\[([^\\]\\r\\n]{4,85})\\]\\((https?://[^\\s)\\r\\n]+)\\)");
+        Pattern.compile("\\[([^\\]\\r\\n]{3,90})\\]\\((https?://[^\\s)\\r\\n]+)\\)");
+
+    // 從主網頁原始 HTML 片段中提取內部超連結 <a href="...">...</a>
+    private static final Pattern HTML_ANCHOR_PATTERN =
+        Pattern.compile("(?is)<a[^>]+href=[\"'](https?://[^\"'#\\s]+)[\"'][^>]*>(.*?)</a>");
 
     private static final Pattern NOISE_URL_PATTERN = Pattern.compile(
         "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|\\.jpg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$)"
@@ -272,9 +276,9 @@ public class SearchEngine {
     }
 
     /**
-     * 從主網頁完整 Markdown 內容中，提取該網頁內部的真實超連結（優先同網域延伸文章，其次文內關聯影視連結）
+     * 從主網頁完整原始內容 (raw_content) 中，提取該網頁內部的真實超連結（支援 Markdown 連結與 HTML 連結）
      */
-    private List<WebPage> extractInternalLinksFromMarkdown(String markdown, String rootUrl, int limit) {
+    private List<WebPage> extractInternalLinksFromMarkdown(String rawContent, String rootUrl, int limit) {
         List<WebPage> sameHostLinks = new ArrayList<>();
         List<WebPage> otherLinks = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
@@ -283,25 +287,17 @@ public class SearchEngine {
         seen.add(normalizedRoot);
         String rootHost = extractHost(normalizedRoot);
 
-        Matcher m = MARKDOWN_LINK_PATTERN.matcher(markdown);
-        while (m.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 3) {
-            String anchor = cleanSnippetText(m.group(1));
-            String href = normalizeUrl(m.group(2).trim());
+        // 1. 提取 Markdown 格式超連結 [標題](URL)
+        Matcher mdMatcher = MARKDOWN_LINK_PATTERN.matcher(rawContent);
+        while (mdMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 4) {
+            addCandidateInternalLink(mdMatcher.group(2), mdMatcher.group(1), rootHost, seen, sameHostLinks, otherLinks);
+        }
 
-            if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) continue;
-            if (anchor.length() < 4 || anchor.startsWith("http") || anchor.startsWith("![")) continue;
-            if (anchor.matches("(?i)^(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享|點此|這裡|連結|查看更多).*")) {
-                continue;
-            }
-
-            String linkHost = extractHost(href);
-            if (!hasArticlePath(href)) continue;
-
-            seen.add(href);
-            if (!rootHost.isEmpty() && rootHost.equals(linkHost)) {
-                sameHostLinks.add(new WebPage(href, anchor, ""));
-            } else if (!linkHost.isEmpty()) {
-                otherLinks.add(new WebPage(href, anchor, ""));
+        // 2. 提取 HTML 格式超連結 <a href="URL">標題</a>
+        if (sameHostLinks.size() < limit) {
+            Matcher htmlMatcher = HTML_ANCHOR_PATTERN.matcher(rawContent);
+            while (htmlMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 4) {
+                addCandidateInternalLink(htmlMatcher.group(1), htmlMatcher.group(2), rootHost, seen, sameHostLinks, otherLinks);
             }
         }
 
@@ -313,6 +309,30 @@ public class SearchEngine {
             }
         }
         return combined.size() > limit ? combined.subList(0, limit) : combined;
+    }
+
+    private void addCandidateInternalLink(
+        String rawHref, String rawAnchor, String rootHost,
+        Set<String> seen, List<WebPage> sameHostLinks, List<WebPage> otherLinks
+    ) {
+        if (rawHref == null || rawAnchor == null) return;
+        String href = normalizeUrl(rawHref.trim());
+        String anchor = cleanSnippetText(rawAnchor);
+
+        if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) return;
+        if (anchor.length() < 3 || anchor.startsWith("http") || anchor.startsWith("![")) return;
+        if (anchor.matches("(?i)^(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享|點此|這裡|連結|查看更多).*")) {
+            return;
+        }
+        if (!hasArticlePath(href)) return;
+
+        String linkHost = extractHost(href);
+        seen.add(href);
+        if (!rootHost.isEmpty() && rootHost.equals(linkHost)) {
+            sameHostLinks.add(new WebPage(href, anchor, ""));
+        } else if (!linkHost.isEmpty()) {
+            otherLinks.add(new WebPage(href, anchor, ""));
+        }
     }
 
     private WebTree buildFallbackTree(WebPage rootPage, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {

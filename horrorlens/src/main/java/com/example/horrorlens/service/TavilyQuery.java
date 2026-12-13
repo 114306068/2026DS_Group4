@@ -58,7 +58,7 @@ public class TavilyQuery {
             Map<String, Object> body = new HashMap<>();
             body.put("query", searchQuery);
             body.put("search_depth", "basic");
-            body.put("include_raw_content", "markdown");
+            body.put("include_raw_content", true);
             body.put("max_results", maxResults);
 
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
