@@ -153,11 +153,18 @@ public class WebPage {
             return 0.0;
         }
 
-        // 門檻 2：必須具備「恐怖語境 (horrorScore > 0)」，或是明確屬於正版串流/權威影視網域
+        // 門檻 2：只要具備「恐怖語境 (horrorScore > 0)」、或「影視語境 (filmScore > 0)」、或正版串流/權威影視網域皆保留；
+        // 僅淘汰完全無關的純生活雜訊（如食譜、數學講義）
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
-        if (horrorScore <= 0.0 && !isVerifiedMovieDomain) {
+        boolean isVideoOrMedia = (this.url != null && (this.url.contains("youtube.com") || this.url.contains("youtu.be")));
+        if (horrorScore <= 0.0 && filmScore <= 0.0 && !isVerifiedMovieDomain && !isVideoOrMedia) {
             this.score = 0.0;
             return 0.0;
+        }
+
+        // 若有恐怖語境額外給予類型純度加分，確保純恐怖片優先排在一般電影之前
+        if (horrorScore > 0.0) {
+            rawTotal += 15.0;
         }
 
         this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);

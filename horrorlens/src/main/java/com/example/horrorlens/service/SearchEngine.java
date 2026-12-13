@@ -129,14 +129,22 @@ public class SearchEngine {
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        boolean needsFallback = ranked.size() < 6 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
+        // 若「恐怖電影」軌道抓到的結果不足 10 筆（例如輸入《傻瓜》這類偏劇情/懸疑/非純恐怖片名），
+        // 自動補抓「查詢詞 + 電影」軌道，且只對「新補進來尚未爬過的網頁」進行增量爬取，不重複計算第一輪！
+        boolean needsFallback = ranked.size() < 10 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
         if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
-            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 12, customApiKey);
+            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 15, customApiKey);
+            List<WebPage> newlyAddedPages = new ArrayList<>();
             for (WebPage p : fallbackPages) {
-                mergedPages.putIfAbsent(p.getUrl(), p);
+                if (mergedPages.putIfAbsent(p.getUrl(), p) == null) {
+                    newlyAddedPages.add(p);
+                }
             }
-            trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
-            ranked = ranker.rank(trees);
+            if (!newlyAddedPages.isEmpty()) {
+                List<WebTree> mergedTrees = new ArrayList<>(trees);
+                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput));
+                ranked = ranker.rank(mergedTrees);
+            }
         }
 
         if (ranked.size() > 25) {
