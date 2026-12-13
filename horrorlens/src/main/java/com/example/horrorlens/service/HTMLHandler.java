@@ -11,24 +11,30 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * 網頁爬蟲與解析模組 (HTMLHandler)：
- * 使用 Jsoup 連線抓取網頁，過濾導覽列與頁尾雜訊，擷取標題、內文、Meta Description 與子連結。
+ * 網頁抓取與 DOM 解析處理器 (HTMLHandler)：
+ * 針對 WordPress (arielhsu.tw)、方格子 (vocus.cc)、痞客邦、Medium 與影視媒體優化，
+ * 優先從「延伸閱讀 / 相關文章 / 文章內文」精準提取高關聯子頁面連結。
  */
 @Service
 public class HTMLHandler {
 
-    // 縮短單頁逾時至 1.8 秒，避免遇到 Cloudflare / 防爬蟲網站時拖慢整體搜尋體感
-    private static final int TIMEOUT_MS = 1800;
     private static final String USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static final Pattern NOISE_PATH_PATTERN = Pattern.compile(
+        "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|/wp-admin|/wp-login|javascript:|mailto:|tel:|#)"
+    );
 
     public Document fetch(String url) {
+        if (url == null || url.isBlank()) return null;
         try {
             return Jsoup.connect(url)
                 .userAgent(USER_AGENT)
-                .timeout(TIMEOUT_MS)
+                .header("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
+                .timeout(2500)
                 .followRedirects(true)
                 .ignoreHttpErrors(true)
                 .get();
@@ -39,102 +45,98 @@ public class HTMLHandler {
 
     public String getTitle(Document doc) {
         if (doc == null) return "";
+        String ogTitle = doc.select("meta[property=og:title]").attr("content").trim();
+        if (!ogTitle.isEmpty()) return ogTitle;
         return doc.title() != null ? doc.title().trim() : "";
     }
 
     public String getMetaDescription(Document doc) {
         if (doc == null) return "";
-        Element metaDesc = doc.selectFirst("meta[name=description]");
-        if (metaDesc != null && !metaDesc.attr("content").isEmpty()) {
-            return metaDesc.attr("content").trim();
+        String desc = doc.select("meta[name=description]").attr("content").trim();
+        if (desc.isEmpty()) {
+            desc = doc.select("meta[property=og:description]").attr("content").trim();
         }
-        Element ogDesc = doc.selectFirst("meta[property=og:description]");
-        if (ogDesc != null && !ogDesc.attr("content").isEmpty()) {
-            return ogDesc.attr("content").trim();
-        }
-        return "";
+        return desc;
     }
 
-    /**
-     * 針對報告 Challenge 2a 優化：移除 header / nav / footer / script 等雜訊標籤，
-     * 只擷取文章主體文字，避免側邊欄無關文字灌水。
-     */
     public String getBodyText(Document doc) {
         if (doc == null || doc.body() == null) return "";
         Document clone = doc.clone();
-        clone.select("script, style, nav, header, footer, aside, .sidebar, .menu, .ads").remove();
+        clone.select("script, style, nav, footer, header, aside, iframe, noscript").remove();
         String text = clone.body().text();
-        // 限制單頁最多保留 6000 字元，兼顧準確度與記憶體效能
-        return text.length() > 6000 ? text.substring(0, 6000) : text;
+        return text.length() > 3500 ? text.substring(0, 3500) : text;
     }
 
     /**
-     * 擷取網頁內的有效子連結（排除錨點 #、登入頁、社群分享連結）
+     * 從主網頁精準提取「延伸閱讀 / 相關文章」同站或影視關聯連結
      */
     public List<String> getSubLinks(Document doc, String baseUrl, int limit) {
-        Set<String> links = new LinkedHashSet<>();
-        if (doc == null) return new ArrayList<>();
-
-        String baseHost = extractHost(baseUrl);
-        // 根網頁的正規化鍵（同時考慮原始網址與重新導向後的最終網址），避免子網頁與主網頁重複
-        Set<String> selfKeys = new java.util.HashSet<>();
-        selfKeys.add(normalizeUrl(baseUrl));
-        if (doc.location() != null && !doc.location().isEmpty()) {
-            selfKeys.add(normalizeUrl(doc.location()));
+        if (doc == null || baseUrl == null || limit <= 0) {
+            return List.of();
         }
-        Element canonical = doc.selectFirst("link[rel=canonical]");
-        if (canonical != null && !canonical.absUrl("href").isEmpty()) {
-            selfKeys.add(normalizeUrl(canonical.absUrl("href")));
+
+        Set<String> candidates = new LinkedHashSet<>();
+        String normalizedBase = normalizeUrl(baseUrl);
+        String baseHost = extractHost(normalizedBase);
+
+        // 第一優先：明確標示「延伸閱讀 / 相關文章 / related / recommend」的區塊連結
+        Elements priorityLinks = doc.select(
+            "[class*=related] a[href], [id*=related] a[href], " +
+            "[class*=recommend] a[href], [class*=yarpp] a[href], " +
+            "article a[href], .entry-content a[href], .post-content a[href], main a[href]"
+        );
+        collectValidLinks(priorityLinks, normalizedBase, baseHost, candidates, limit);
+
+        // 第二優先：若上述區塊不足，掃描全頁所有 <a> 連結（自動排除導覽列/頁尾與分類標籤頁）
+        if (candidates.size() < limit) {
+            Elements allLinks = doc.select("a[href]");
+            collectValidLinks(allLinks, normalizedBase, baseHost, candidates, limit);
         }
-        Set<String> seenKeys = new java.util.HashSet<>();
-        Elements anchors = doc.select("a[href]");
 
-        for (Element a : anchors) {
-            String absUrl = a.absUrl("href").trim();
-            if (absUrl.isEmpty() || !absUrl.startsWith("http")) continue;
-            // 去除頁內錨點
-            int hashIdx = absUrl.indexOf('#');
-            if (hashIdx != -1) {
-                absUrl = absUrl.substring(0, hashIdx);
-            }
-            String key = normalizeUrl(absUrl);
-            if (selfKeys.contains(key) || isNoiseUrl(absUrl)) continue;
-            if (!seenKeys.add(key)) continue;
-
-            // 優先收錄同網站的相關文章連結，或知名影評/維基百科連結
-            String linkHost = extractHost(absUrl);
-            if (linkHost.equals(baseHost) || isTrustedMovieDomain(linkHost)) {
-                links.add(absUrl);
-            }
-
-            if (links.size() >= limit) {
-                break;
-            }
-        }
-        return new ArrayList<>(links);
+        return new ArrayList<>(candidates);
     }
 
-    /**
-     * 將網址正規化為比對用的鍵：去除錨點 (#、#:~:text=)、協定、www./m. 前綴、結尾斜線，
-     * 並解碼 %XX，使「同一頁的不同寫法」能被判定為相同。
-     */
-    public String normalizeUrl(String url) {
-        if (url == null) return "";
-        String u = url.trim();
-        int hashIdx = u.indexOf('#');
-        if (hashIdx != -1) u = u.substring(0, hashIdx);
-        try {
-            u = java.net.URLDecoder.decode(u.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (Exception ignored) {
+    private void collectValidLinks(
+        Elements links, String normalizedBase, String baseHost, Set<String> out, int limit
+    ) {
+        for (Element link : links) {
+            if (out.size() >= limit) break;
+
+            String absUrl = link.absUrl("href").trim();
+            if (absUrl.isEmpty() || !absUrl.startsWith("http")) continue;
+
+            String cleanUrl = normalizeUrl(absUrl);
+            if (cleanUrl.equals(normalizedBase)) continue;
+            if (NOISE_PATH_PATTERN.matcher(cleanUrl).find()) continue;
+
+            String linkHost = extractHost(cleanUrl);
+            // 僅保留同網域（站內延伸閱讀）的實質文章頁（排除純首頁 "/"）
+            if (!baseHost.isEmpty() && baseHost.equals(linkHost) && hasMeaningfulArticlePath(cleanUrl)) {
+                String anchorText = link.text().trim();
+                // 過濾掉「上一頁 / 下一頁 / 首頁 / Read more」這類無意義短按鈕，保留有文章標題的連結
+                if (anchorText.length() >= 4 && !anchorText.matches("(?i)(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回)")) {
+                    out.add(cleanUrl);
+                }
+            }
         }
-        u = u.replaceFirst("(?i)^https?://", "");
-        u = u.replaceFirst("(?i)^www\\.", "");
-        u = u.replaceFirst("(?i)^([a-z]{2,3})\\.m\\.wikipedia\\.org", "$1.wikipedia.org");
-        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-        int slash = u.indexOf('/');
-        String host = slash == -1 ? u : u.substring(0, slash);
-        String rest = slash == -1 ? "" : u.substring(slash);
-        return host.toLowerCase() + rest;
+    }
+
+    private boolean hasMeaningfulArticlePath(String url) {
+        try {
+            URI uri = URI.create(url);
+            String path = uri.getPath();
+            return path != null && path.length() > 2 && !"/".equals(path);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String normalizeUrl(String url) {
+        int hashIdx = url.indexOf('#');
+        String noHash = hashIdx != -1 ? url.substring(0, hashIdx) : url;
+        return noHash.endsWith("/") && noHash.length() > 8
+            ? noHash.substring(0, noHash.length() - 1)
+            : noHash;
     }
 
     private String extractHost(String url) {
@@ -144,19 +146,5 @@ public class HTMLHandler {
         } catch (Exception e) {
             return "";
         }
-    }
-
-    private boolean isTrustedMovieDomain(String host) {
-        return host.contains("wikipedia.org") || host.contains("imdb.com")
-            || host.contains("atmovies.com.tw") || host.contains("rottentomatoes.com")
-            || host.contains("letterboxd.com") || host.contains("vocus.cc");
-    }
-
-    private boolean isNoiseUrl(String url) {
-        String lower = url.toLowerCase();
-        return lower.contains("login") || lower.contains("signup") || lower.contains("register")
-            || lower.contains("share=") || lower.contains("facebook.com") || lower.contains("twitter.com")
-            || lower.contains("x.com") || lower.contains("line.me") || lower.endsWith(".pdf")
-            || lower.endsWith(".jpg") || lower.endsWith(".png");
     }
 }
