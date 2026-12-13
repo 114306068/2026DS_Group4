@@ -8,9 +8,10 @@ import java.util.regex.Pattern;
 
 /**
  * 網頁節點資料與計分模型 (WebPage)：
- * 1. 正版串流平台與權威影視百科享有正向加分，穩居搜尋結果前排。
- * 2. 社群與影音平台（YouTube、Instagram、Threads、TikTok）適度節制權重，避免 hashtag 洗版。
- * 3. 嚴格執行「核心查詢命中」與「恐怖/影視平台語境門檻」，徹底過濾高中數學微積分、食譜等離題網頁。
+ * 1. 具備「搜尋意圖動態加權 (Intent-Aware Boost)」：
+ *    - 查「線上看 / 哪裡看 / 串流」時，正版串流平台 (Netflix/HamiVideo/Disney+) 獲得大幅加成穩居第一；
+ *    - 查「介紹 / 劇情 / 影評 / 解析」時，電影百科 (維基/IMDb) 與深度影評獲得大幅加成。
+ * 2. 嚴格執行「核心查詢命中」與「恐怖/影視平台語境門檻」，過濾微積分、食譜等離題網頁。
  */
 public class WebPage {
 
@@ -40,6 +41,16 @@ public class WebPage {
         "gimy", "xiaoya", "小鴨", "劇迷", "楓林網", "imaple", "94i", "泥巴影院",
         "努努影院", "movieffm", "olevod", "duboku", "獨播庫", "人人影視",
         "bd高清", "hd中字", "hd1080p", "免費線上看", "線上看小鴨", "無刪減版"
+    );
+
+    private static final List<String> WATCH_INTENT_SIGNALS = List.of(
+        "線上看", "哪裡看", "哪里看", "串流", "正版", "片源", "觀看", "播放",
+        "watch", "streaming", "stream", "netflix", "disney", "hami", "myvideo", "friday"
+    );
+
+    private static final List<String> INFO_INTENT_SIGNALS = List.of(
+        "介紹", "劇情", "解析", "結局", "彩蛋", "影評", "心得", "演員", "百科", "評價",
+        "wiki", "review", "explained", "plot", "cast", "ending", "synopsis"
     );
 
     private String url;
@@ -126,7 +137,8 @@ public class WebPage {
         }
 
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
-        double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment;
+        double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
+        double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment;
 
         // 門檻 1：完全沒有命中使用者輸入的核心詞，直接淘汰
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
@@ -134,8 +146,7 @@ public class WebPage {
             return 0.0;
         }
 
-        // 門檻 2：必須具備「恐怖語境 (horrorScore > 0)」，或是明確屬於正版串流/權威影視網域（保留一般電影降級結果），
-        // 避免教育網站或食譜網頁因頁尾包含「推薦」二字而混入
+        // 門檻 2：必須具備「恐怖語境 (horrorScore > 0)」，或是明確屬於正版串流/權威影視網域
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
         if (horrorScore <= 0.0 && !isVerifiedMovieDomain) {
             this.score = 0.0;
@@ -144,6 +155,31 @@ public class WebPage {
 
         this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);
         return this.score;
+    }
+
+    private double computeIntentBoost(List<String> userQueryTerms, String safeTitle) {
+        if (userQueryTerms == null || userQueryTerms.isEmpty()) return 0.0;
+
+        String joinedQuery = String.join(" ", userQueryTerms).toLowerCase();
+        String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
+        String lowerTitle = safeTitle.toLowerCase();
+
+        boolean wantsToWatch = WATCH_INTENT_SIGNALS.stream().anyMatch(joinedQuery::contains);
+        boolean wantsInfo = INFO_INTENT_SIGNALS.stream().anyMatch(joinedQuery::contains);
+
+        boolean isStreamingSite = LEGAL_STREAMING_DOMAINS.stream().anyMatch(lowerUrl::contains);
+        boolean isWikiOrReviewSite = AUTHORITY_MOVIE_DOMAINS.stream().anyMatch(lowerUrl::contains)
+            || lowerUrl.contains("youtube.com")
+            || lowerTitle.contains("影評") || lowerTitle.contains("解析")
+            || lowerTitle.contains("劇情") || lowerTitle.contains("維基");
+
+        if (wantsToWatch && isStreamingSite) {
+            return 55.0; // 查「線上看 / 哪裡看」時，把正版串流平台直接推上第一名
+        }
+        if (wantsInfo && isWikiOrReviewSite) {
+            return 35.0; // 查「介紹 / 劇情 / 影評」時，把維基、IMDb 與深度影評推上最前排
+        }
+        return 0.0;
     }
 
     public void applyChineseAffinityBoost() {

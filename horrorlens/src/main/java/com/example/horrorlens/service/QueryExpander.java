@@ -225,16 +225,17 @@ public class QueryExpander {
 
     private String sanitize(String input) {
         if (input == null) return "";
+        String trimmed = input.trim();
+        // 偵測並直接封殺程式碼貼上與注入語法 (Java/JS/HTML/SQL)，避免認證題庫誤判為恐怖片
+        if (trimmed.matches("(?i).*(\\{.*\\}|;|</?script|public\\s+static|void\\s+main|function\\s*\\(|select\\s+.+\\s+from).*")) {
+            return "";
+        }
         // 1. 保留英文字母之間的單一連字號 (如 Spider-Man, Ju-on)，其餘所有標點、破折號、雜訊符號全數清洗為空白，
         //    防止 "飛----機" 的 "--" 被搜尋引擎當成排除運算子 (NOT)
-        String cleaned = input.replaceAll("(?<![A-Za-z])-|-(?![A-Za-z])", " ")
-                              .replaceAll("[^\\p{L}\\p{N}\\s-]", " ")
-                              .trim()
-                              .replaceAll("\\s+", " ");
-        // 2. 若單一中文字被符號拆開（例如 "飛----機" -> "飛 機"），自動合併還原為 "飛機"
-        if (cleaned.matches("^[\\u4E00-\\u9FFF](\\s+[\\u4E00-\\u9FFF]){1,5}$")) {
-            cleaned = cleaned.replaceAll("\\s+", "");
-        }
+        String cleaned = trimmed.replaceAll("(?<![A-Za-z])-|-(?![A-Za-z])", " ")
+                                .replaceAll("[^\\p{L}\\p{N}\\s-]", " ")
+                                .trim()
+                                .replaceAll("\\s+", " ");
         if (cleaned.length() > 50) {
             cleaned = cleaned.substring(0, 50).trim();
         }
