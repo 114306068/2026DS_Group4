@@ -36,16 +36,16 @@ public class SearchEngine {
     private static final long CRAWL_DEADLINE_MS = 4500L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
-    // 從主網頁完整 Markdown 內容中提取內部超連結 [錨點文字](https://... 或 /相對路徑)
+    // 從主網頁完整 Markdown 內容中提取所有超連結 [錨點文字](https://... 或 /相對路徑)
     private static final Pattern MARKDOWN_LINK_PATTERN =
-        Pattern.compile("\\[([^\\]\\r\\n]{3,90})\\]\\(([^\\s)\\r\\n]+)\\)");
+        Pattern.compile("\\[([^\\]\\r\\n]{1,120})\\]\\(([^\\s)\\r\\n]+)\\)");
 
-    // 從主網頁原始 HTML 片段中提取內部超連結 <a href="...">...</a>
+    // 從主網頁原始 HTML 片段中提取所有超連結 <a href="...">...</a>
     private static final Pattern HTML_ANCHOR_PATTERN =
         Pattern.compile("(?is)<a[^>]+href=[\"']([^\"'#\\s]+)[\"'][^>]*>(.*?)</a>");
 
     private static final Pattern NOISE_URL_PATTERN = Pattern.compile(
-        "(?i)(/tag/|/tags/|/category/|/categories/|/author/|/page/\\d+|/search|/login|/signup|/register|/privacy|/terms|/about|/contact|/feed|\\.jpg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$)"
+        "(?i)(javascript:|mailto:|tel:|\\.jpg$|\\.jpeg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$|\\.css$|\\.js$)"
     );
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -192,16 +192,16 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 1. 優先從 Tavily 回傳的主網頁完整原始內容 (raw_content) 提取該網頁內部的真實超連結
+                // 1. 優先從 Tavily 回傳的主網頁完整原始內容 (raw_content) 提取該網頁裡面的所有超連結
                 String rawContent = rootPage.getContent();
                 if (rawContent != null && !rawContent.isEmpty()) {
-                    candidateSubPages.addAll(extractInternalLinksFromMarkdown(rawContent, rootPage.getUrl(), 5));
+                    candidateSubPages.addAll(extractAllLinksFromContent(rawContent, rootPage.getUrl(), 8));
                     rootPage.setContent(cleanSnippetText(rawContent));
                 }
 
-                // 2. 若 raw_content 為空或不足，再透過 Jsoup 補抓主網頁 DOM 內部連結
+                // 2. 若 raw_content 為空或不足，再透過 Jsoup 補抓主網頁 DOM 裡面的所有超連結
                 if (candidateSubPages.isEmpty()) {
-                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 1800);
+                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2000);
                     if (rootDoc != null) {
                         String fetchedTitle = htmlHandler.getTitle(rootDoc);
                         if (!fetchedTitle.isEmpty()) {
@@ -212,7 +212,7 @@ public class SearchEngine {
                         if (rootPage.getContent().isEmpty()) {
                             rootPage.setContent(metaDesc + " " + bodyText);
                         }
-                        for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 5)) {
+                        for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 8)) {
                             candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
                         }
                     }
@@ -276,66 +276,50 @@ public class SearchEngine {
     }
 
     /**
-     * 從主網頁完整原始內容 (raw_content) 中，提取該網頁內部的真實超連結（支援 Markdown 連結與 HTML 連結）
+     * 從主網頁完整原始內容 (raw_content) 中，直接提取裡面所有的有效超連結（不限網域）
      */
-    private List<WebPage> extractInternalLinksFromMarkdown(String rawContent, String rootUrl, int limit) {
-        List<WebPage> sameHostLinks = new ArrayList<>();
-        List<WebPage> otherLinks = new ArrayList<>();
+    private List<WebPage> extractAllLinksFromContent(String rawContent, String rootUrl, int limit) {
+        List<WebPage> links = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
 
         String normalizedRoot = normalizeUrl(rootUrl);
         seen.add(normalizedRoot);
-        String rootHost = extractHost(normalizedRoot);
 
         // 1. 提取 Markdown 格式超連結 [標題](URL 或 相對路徑)
         Matcher mdMatcher = MARKDOWN_LINK_PATTERN.matcher(rawContent);
-        while (mdMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 5) {
-            addCandidateInternalLink(rootUrl, mdMatcher.group(2), mdMatcher.group(1), rootHost, seen, sameHostLinks, otherLinks);
+        while (mdMatcher.find() && links.size() < limit) {
+            addCandidateLink(rootUrl, mdMatcher.group(2), mdMatcher.group(1), seen, links);
         }
 
         // 2. 提取 HTML 格式超連結 <a href="URL 或 相對路徑">標題</a>
-        if (sameHostLinks.size() < limit) {
+        if (links.size() < limit) {
             Matcher htmlMatcher = HTML_ANCHOR_PATTERN.matcher(rawContent);
-            while (htmlMatcher.find() && (sameHostLinks.size() + otherLinks.size()) < limit * 5) {
-                addCandidateInternalLink(rootUrl, htmlMatcher.group(1), htmlMatcher.group(2), rootHost, seen, sameHostLinks, otherLinks);
+            while (htmlMatcher.find() && links.size() < limit) {
+                addCandidateLink(rootUrl, htmlMatcher.group(1), htmlMatcher.group(2), seen, links);
             }
         }
 
-        List<WebPage> combined = new ArrayList<>(sameHostLinks);
-        if (combined.size() < limit) {
-            for (WebPage p : otherLinks) {
-                if (combined.size() >= limit) break;
-                combined.add(p);
-            }
-        }
-        return combined.size() > limit ? combined.subList(0, limit) : combined;
+        return links;
     }
 
-    private void addCandidateInternalLink(
-        String rootUrl, String rawHref, String rawAnchor, String rootHost,
-        Set<String> seen, List<WebPage> sameHostLinks, List<WebPage> otherLinks
+    private void addCandidateLink(
+        String rootUrl, String rawHref, String rawAnchor,
+        Set<String> seen, List<WebPage> out
     ) {
-        if (rawHref == null || rawAnchor == null) return;
+        if (rawHref == null) return;
         String resolvedUrl = resolveAgainstRoot(rootUrl, rawHref.trim());
         if (resolvedUrl.isEmpty()) return;
 
         String href = normalizeUrl(resolvedUrl);
-        String anchor = cleanSnippetText(rawAnchor);
-
         if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) return;
-        if (anchor.length() < 3 || anchor.startsWith("http") || anchor.startsWith("![")) return;
-        if (anchor.matches("(?i)^(read\\s*more|more|next|prev|上一頁|下一頁|首頁|返回|留言|登入|註冊|分享|點此|這裡|連結|查看更多).*")) {
-            return;
-        }
-        if (!hasArticlePath(href)) return;
 
-        String linkHost = extractHost(href);
-        seen.add(href);
-        if (!rootHost.isEmpty() && rootHost.equals(linkHost)) {
-            sameHostLinks.add(new WebPage(href, anchor, ""));
-        } else if (!linkHost.isEmpty()) {
-            otherLinks.add(new WebPage(href, anchor, ""));
+        String anchor = rawAnchor != null ? cleanSnippetText(rawAnchor) : "";
+        if (anchor.startsWith("http")) {
+            anchor = "";
         }
+
+        seen.add(href);
+        out.add(new WebPage(href, anchor, ""));
     }
 
     private String resolveAgainstRoot(String rootUrl, String rawHref) {
@@ -351,16 +335,6 @@ public class SearchEngine {
             return resolved.toString();
         } catch (Exception e) {
             return "";
-        }
-    }
-
-    private boolean hasArticlePath(String url) {
-        try {
-            URI uri = URI.create(url);
-            String path = uri.getPath();
-            return path != null && path.length() > 2 && !"/".equals(path);
-        } catch (Exception e) {
-            return false;
         }
     }
 
