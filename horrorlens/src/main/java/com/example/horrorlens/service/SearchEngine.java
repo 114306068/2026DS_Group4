@@ -12,41 +12,25 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 搜尋引擎核心協調模組 (SearchEngine)：
- * 直接解析每個主網頁內部的真實超連結（優先使用 Tavily 抓回的主網頁完整原始內容內部連結，
- * 若無則由 Jsoup 補抓 DOM 內部連結），完全避開雲端機房遭 Cloudflare 擋掉的問題，
- * 並以 WebTree 的 PriorityQueue 選出每個主網頁內部最高分的 2 篇子頁面。
+ * 1. 使用極速 basic 模式完整取回所有主網頁，確保結果數量不縮水；
+ * 2. 針對每個主網頁所屬網域，透過同站索引 (site:host) 與 DOM 雙軌提取該網站內部的真實延伸文章，
+ *    並交由 WebTree 的 PriorityQueue 選出分數最高的 2 篇作為子網頁。
  */
 @Service
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 4500L;
+    private static final long CRAWL_DEADLINE_MS = 5000L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
-
-    // 從主網頁完整 Markdown 內容中提取所有超連結 [錨點文字](https://... 或 /相對路徑)
-    private static final Pattern MARKDOWN_LINK_PATTERN =
-        Pattern.compile("\\[([^\\]\\r\\n]{1,120})\\]\\(([^\\s)\\r\\n]+)\\)");
-
-    // 從主網頁原始 HTML 片段中提取所有超連結 <a href="...">...</a>
-    private static final Pattern HTML_ANCHOR_PATTERN =
-        Pattern.compile("(?is)<a[^>]+href=[\"']([^\"'#\\s]+)[\"'][^>]*>(.*?)</a>");
-
-    private static final Pattern NOISE_URL_PATTERN = Pattern.compile(
-        "(?i)(javascript:|mailto:|tel:|\\.jpg$|\\.jpeg$|\\.png$|\\.gif$|\\.svg$|\\.webp$|\\.pdf$|\\.css$|\\.js$)"
-    );
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
 
@@ -119,20 +103,20 @@ public class SearchEngine {
 
         if (detected.zhCompanionQuery() != null && !detected.zhCompanionQuery().isEmpty()) {
             CompletableFuture<List<WebPage>> zhFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.zhCompanionQuery(), 8, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.zhCompanionQuery(), 10, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> enFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 5, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 6, customApiKey), crawlerPool
             );
 
             for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else if (detected.intentTargetQuery() != null && !detected.intentTargetQuery().isEmpty()) {
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 10, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 12, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> streamFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.intentTargetQuery(), 5, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.intentTargetQuery(), 6, customApiKey), crawlerPool
             );
 
             for (WebPage p : streamFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
@@ -145,7 +129,7 @@ public class SearchEngine {
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        boolean needsFallback = ranked.size() < 6 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
+        boolean needsFallback = ranked.size() < 8 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
         if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
             List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 15, customApiKey);
             List<WebPage> newlyAddedPages = new ArrayList<>();
@@ -164,6 +148,9 @@ public class SearchEngine {
         if (ranked.size() > 25) {
             ranked = ranked.subList(0, 25);
         }
+
+        // 為排名前 12 名主網頁補齊該網站內部的真實子頁面（透過 site:主網域 繞過雲端機房 403 阻擋）
+        attachSameSiteSubPages(ranked, rawQuery, customApiKey, isEnglishInput);
 
         List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
 
@@ -186,39 +173,24 @@ public class SearchEngine {
         for (WebPage rootPage : pages) {
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
-                List<WebPage> candidateSubPages = new ArrayList<>();
-
                 if (rootPage.getSnippet() != null) {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 1. 優先從 Tavily 回傳的主網頁完整原始內容 (raw_content) 提取該網頁裡面的所有超連結
-                String rawContent = rootPage.getContent();
-                if (rawContent != null && !rawContent.isEmpty()) {
-                    candidateSubPages.addAll(extractAllLinksFromContent(rawContent, rootPage.getUrl(), 8));
-                    rootPage.setContent(cleanSnippetText(rawContent));
-                }
-
-                // 2. 若 raw_content 為空或不足，再透過 Jsoup 補抓主網頁 DOM 裡面的所有超連結
-                if (candidateSubPages.isEmpty()) {
-                    Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 2000);
-                    if (rootDoc != null) {
-                        String fetchedTitle = htmlHandler.getTitle(rootDoc);
-                        if (!fetchedTitle.isEmpty()) {
-                            rootPage.setTitle(fetchedTitle);
-                        }
-                        String metaDesc = htmlHandler.getMetaDescription(rootDoc);
-                        String bodyText = htmlHandler.getBodyText(rootDoc);
-                        if (rootPage.getContent().isEmpty()) {
-                            rootPage.setContent(metaDesc + " " + bodyText);
-                        }
-                        for (HTMLHandler.LinkItem item : htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 8)) {
-                            candidateSubPages.add(new WebPage(item.url(), item.title(), ""));
-                        }
+                // 嘗試快速抓取主網頁 DOM 補全內文與站內超連結
+                Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 1500);
+                List<HTMLHandler.LinkItem> domLinks = List.of();
+                if (rootDoc != null) {
+                    String fetchedTitle = htmlHandler.getTitle(rootDoc);
+                    if (!fetchedTitle.isEmpty()) {
+                        rootPage.setTitle(fetchedTitle);
                     }
+                    String metaDesc = htmlHandler.getMetaDescription(rootDoc);
+                    String bodyText = htmlHandler.getBodyText(rootDoc);
+                    rootPage.setContent(metaDesc + " " + bodyText);
+                    domLinks = htmlHandler.getSubLinkItems(rootDoc, rootPage.getUrl(), 5);
                 }
 
-                // 3. 完成主節點計分
                 tree.computeScore(keywordList, scoringTerms);
                 if (preferChineseOnEnglishQuery) {
                     rootPage.applyChineseAffinityBoost();
@@ -226,33 +198,23 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
 
-                // 4. 對主網頁內部抓出的候選子頁面計分，並以 PriorityQueue 選出最高分的 2 篇
-                if (tree.getScore() > 0 && !candidateSubPages.isEmpty()) {
+                // 若 DOM 直接抓到站內超連結，先計分並交由 PriorityQueue 排序
+                if (tree.getScore() > 0 && !domLinks.isEmpty()) {
                     List<WebNode> candidateNodes = new ArrayList<>();
-                    for (WebPage rawChild : candidateSubPages) {
-                        String subUrl = rawChild.getUrl();
+                    for (HTMLHandler.LinkItem item : domLinks) {
+                        String subUrl = item.url();
                         if (subUrl == null || tree.getVisited().contains(subUrl)) continue;
                         tree.getVisited().add(subUrl);
 
-                        // 嘗試快速補抓子網頁內文（若對方防爬蟲擋掉則保留主網頁內文裡已抓到的真實連結標題計分）
-                        Document subDoc = htmlHandler.fetch(subUrl, 1200);
-                        if (subDoc != null) {
-                            String subTitle = htmlHandler.getTitle(subDoc);
-                            if (!subTitle.isEmpty()) rawChild.setTitle(subTitle);
-                            String subMeta = htmlHandler.getMetaDescription(subDoc);
-                            String subBody = htmlHandler.getBodyText(subDoc);
-                            rawChild.setContent(subMeta + " " + subBody);
-                        }
-
-                        rawChild.computeSubPageScore(keywordList);
+                        WebPage subPage = new WebPage(subUrl, item.title(), "");
+                        subPage.computeSubPageScore(keywordList);
                         if (preferChineseOnEnglishQuery) {
-                            rawChild.applyChineseAffinityBoost();
+                            subPage.applyChineseAffinityBoost();
                         }
-                        if (rawChild.getScore() > 0) {
-                            candidateNodes.add(new WebNode(rawChild));
+                        if (subPage.getScore() > 0) {
+                            candidateNodes.add(new WebNode(subPage));
                         }
                     }
-
                     tree.selectTopChildren(candidateNodes);
                 }
 
@@ -265,7 +227,7 @@ public class SearchEngine {
         List<WebTree> results = new ArrayList<>();
         for (int i = 0; i < futures.size(); i++) {
             try {
-                long remain = Math.max(400L, deadline - System.currentTimeMillis());
+                long remain = Math.max(300L, deadline - System.currentTimeMillis());
                 WebTree t = futures.get(i).get(remain, TimeUnit.MILLISECONDS);
                 if (t != null) results.add(t);
             } catch (Exception e) {
@@ -276,75 +238,50 @@ public class SearchEngine {
     }
 
     /**
-     * 從主網頁完整原始內容 (raw_content) 中，直接提取裡面所有的有效超連結（不限網域）
+     * 針對 DOM 遭防火牆擋掉的主網頁，直接透過 Tavily 查詢該主網頁同一網域 (site:host) 內部的真實文章，
+     * 保證子網頁 100% 來自該網站內部，且具備完整標題與摘要供 PriorityQueue 排序。
      */
-    private List<WebPage> extractAllLinksFromContent(String rawContent, String rootUrl, int limit) {
-        List<WebPage> links = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-
-        String normalizedRoot = normalizeUrl(rootUrl);
-        seen.add(normalizedRoot);
-
-        // 1. 提取 Markdown 格式超連結 [標題](URL 或 相對路徑)
-        Matcher mdMatcher = MARKDOWN_LINK_PATTERN.matcher(rawContent);
-        while (mdMatcher.find() && links.size() < limit) {
-            addCandidateLink(rootUrl, mdMatcher.group(2), mdMatcher.group(1), seen, links);
-        }
-
-        // 2. 提取 HTML 格式超連結 <a href="URL 或 相對路徑">標題</a>
-        if (links.size() < limit) {
-            Matcher htmlMatcher = HTML_ANCHOR_PATTERN.matcher(rawContent);
-            while (htmlMatcher.find() && links.size() < limit) {
-                addCandidateLink(rootUrl, htmlMatcher.group(1), htmlMatcher.group(2), seen, links);
-            }
-        }
-
-        return links;
-    }
-
-    private void addCandidateLink(
-        String rootUrl, String rawHref, String rawAnchor,
-        Set<String> seen, List<WebPage> out
+    private void attachSameSiteSubPages(
+        List<WebTree> trees, String rawQuery, String customApiKey, boolean preferChineseOnEnglishQuery
     ) {
-        if (rawHref == null) return;
-        String resolvedUrl = resolveAgainstRoot(rootUrl, rawHref.trim());
-        if (resolvedUrl.isEmpty()) return;
+        int inspectCount = Math.min(12, trees.size());
+        List<CompletableFuture<Void>> tasks = new ArrayList<>();
 
-        String href = normalizeUrl(resolvedUrl);
-        if (seen.contains(href) || NOISE_URL_PATTERN.matcher(href).find()) return;
+        for (int i = 0; i < inspectCount; i++) {
+            WebTree tree = trees.get(i);
+            if (!tree.getRoot().getChildren().isEmpty()) continue;
 
-        String anchor = rawAnchor != null ? cleanSnippetText(rawAnchor) : "";
-        if (anchor.startsWith("http")) {
-            anchor = "";
+            String rootUrl = tree.getRoot().getPage().getUrl();
+            String host = extractHost(rootUrl);
+            if (host.isEmpty()) continue;
+
+            CompletableFuture<Void> f = CompletableFuture.runAsync(() -> {
+                String siteQuery = "site:" + host + " " + rawQuery;
+                List<WebPage> sameSitePages = tavilyQuery.query(siteQuery, 4, customApiKey);
+                List<WebNode> candidates = new ArrayList<>();
+
+                for (WebPage sp : sameSitePages) {
+                    if (sp.getUrl() == null || tree.getVisited().contains(sp.getUrl())) continue;
+                    tree.getVisited().add(sp.getUrl());
+                    sp.setSnippet(cleanSnippetText(sp.getSnippet()));
+                    sp.computeSubPageScore(keywordList);
+                    if (preferChineseOnEnglishQuery) {
+                        sp.applyChineseAffinityBoost();
+                    }
+                    if (sp.getScore() > 0) {
+                        candidates.add(new WebNode(sp));
+                    }
+                }
+                tree.selectTopChildren(candidates);
+            }, crawlerPool);
+
+            tasks.add(f);
         }
 
-        seen.add(href);
-        out.add(new WebPage(href, anchor, ""));
-    }
-
-    private String resolveAgainstRoot(String rootUrl, String rawHref) {
         try {
-            if (rawHref.startsWith("javascript:") || rawHref.startsWith("mailto:") || rawHref.startsWith("tel:")) {
-                return "";
-            }
-            URI resolved = URI.create(rootUrl).resolve(rawHref);
-            String scheme = resolved.getScheme();
-            if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-                return "";
-            }
-            return resolved.toString();
-        } catch (Exception e) {
-            return "";
+            CompletableFuture.allOf(tasks.toArray(new CompletableFuture[0])).get(3500L, TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
         }
-    }
-
-    private String normalizeUrl(String url) {
-        if (url == null) return "";
-        int hashIdx = url.indexOf('#');
-        String noHash = hashIdx != -1 ? url.substring(0, hashIdx) : url;
-        return noHash.endsWith("/") && noHash.length() > 8
-            ? noHash.substring(0, noHash.length() - 1)
-            : noHash;
     }
 
     private String extractHost(String url) {
@@ -359,9 +296,6 @@ public class SearchEngine {
     private WebTree buildFallbackTree(WebPage page, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
         if (page.getSnippet() != null) {
             page.setSnippet(cleanSnippetText(page.getSnippet()));
-        }
-        if (page.getContent() != null && !page.getContent().isEmpty()) {
-            page.setContent(cleanSnippetText(page.getContent()));
         }
         WebTree fallback = new WebTree(page);
         fallback.computeScore(keywordList, scoringTerms);

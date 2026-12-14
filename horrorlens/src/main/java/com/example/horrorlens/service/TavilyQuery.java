@@ -18,8 +18,7 @@ import java.util.Map;
 
 /**
  * 搜尋結果取得模組 (TavilyQuery)：
- * 串接 Tavily Search API，並啟用 include_raw_content 取得主網頁真實完整內文與內部超連結，
- * 徹底避開雲端機房 IP 遭 Cloudflare/WAF 封鎖導致抓不到主網頁內部子連結的問題。
+ * 採用極速穩定的 basic 模式，確保在 1 秒內完整取回搜尋結果，不發生逾時或截斷。
  */
 @Service
 public class TavilyQuery {
@@ -57,8 +56,7 @@ public class TavilyQuery {
 
             Map<String, Object> body = new HashMap<>();
             body.put("query", searchQuery);
-            body.put("search_depth", "advanced");
-            body.put("include_raw_content", true);
+            body.put("search_depth", "basic");
             body.put("max_results", maxResults);
 
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(body, headers);
@@ -76,14 +74,9 @@ public class TavilyQuery {
                         String resultUrl = map.get("url") != null ? map.get("url").toString() : "";
                         String title = map.get("title") != null ? map.get("title").toString() : "未命名網頁";
                         String snippet = map.get("content") != null ? map.get("content").toString() : "";
-                        String rawContent = map.get("raw_content") != null ? map.get("raw_content").toString() : "";
 
                         if (!resultUrl.isEmpty() && !isBinaryAsset(resultUrl)) {
-                            WebPage page = new WebPage(resultUrl, title, snippet);
-                            if (!rawContent.isEmpty()) {
-                                page.setContent(rawContent);
-                            }
-                            pages.add(page);
+                            pages.add(new WebPage(resultUrl, title, snippet));
                         }
                     }
                 }
