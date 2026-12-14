@@ -153,22 +153,28 @@ public class WebPage {
             return 0.0;
         }
 
-        // 門檻 2：只要具備「恐怖語境 (horrorScore > 0)」、或「影視語境 (filmScore > 0)」、或正版串流/權威影視網域皆保留；
-        // 僅淘汰完全無關的純生活雜訊（如食譜、數學講義）
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
-        boolean isVideoOrMedia = (this.url != null && (this.url.contains("youtube.com") || this.url.contains("youtu.be")));
-        if (horrorScore <= 0.0 && filmScore <= 0.0 && !isVerifiedMovieDomain && !isVideoOrMedia) {
-            this.score = 0.0;
-            return 0.0;
+        boolean hasFilmContext = filmScore > 0.0 || isVerifiedMovieDomain;
+
+        // 雙層防護計分架構：
+        // 【第一層：純恐怖電影主力層】同時具備實質恐怖語境 (horrorScore >= 2.4) 與影視語境，給予完整高分與類型純度加成
+        if (horrorScore >= 2.4 && hasFilmContext) {
+            rawTotal += 25.0;
+            this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);
+            return this.score;
         }
 
-        // 若有恐怖語境額外給予類型純度加分，確保純恐怖片優先排在一般電影之前
-        if (horrorScore > 0.0) {
-            rawTotal += 15.0;
+        // 【第二層：一般電影／次要驚悚降級層】若具備明確影視語境 (hasFilmContext)，且帶有少量驚悚/災難/生存詞 (horrorScore > 0)，
+        // 允許進入候選但「大幅調降權重 (×0.45)」，確保排在所有純恐怖電影之後，同時兼顧冷門電影的召回容錯
+        if (hasFilmContext && horrorScore > 0.0) {
+            double tier2Total = (filmScore + horrorScore + queryScore * 0.5 + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation) * 0.45;
+            this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
+            return this.score;
         }
 
-        this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);
-        return this.score;
+        // 既無實質恐怖語境、又無影視語境的純日常雜訊（如食譜、數學、一般社會新聞），直接歸零淘汰
+        this.score = 0.0;
+        return 0.0;
     }
 
     /**
