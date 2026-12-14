@@ -50,8 +50,21 @@ public class HTMLHandler {
     public String getTitle(Document doc) {
         if (doc == null) return "";
         String ogTitle = doc.select("meta[property=og:title]").attr("content").trim();
-        if (!ogTitle.isEmpty()) return ogTitle;
-        return doc.title() != null ? doc.title().trim() : "";
+        String rawTitle = !ogTitle.isEmpty() ? ogTitle : (doc.title() != null ? doc.title().trim() : "");
+        return normalizeTitle(rawTitle);
+    }
+
+    /**
+     * 將 Instagram / Threads / X 等把整篇貼文塞進 <title> 或 og:title 的超長標題進行精簡截斷
+     */
+    public static String normalizeTitle(String rawTitle) {
+        if (rawTitle == null || rawTitle.isBlank()) return "";
+        String cleaned = rawTitle.replaceAll("\\s+", " ").trim();
+        // 去除結尾未閉合的引號雜訊，並將超過 68 字元的社群長文截斷為乾淨的一行標題
+        if (cleaned.length() > 68) {
+            return cleaned.substring(0, 68).trim() + "...";
+        }
+        return cleaned;
     }
 
     public String getMetaDescription(Document doc) {

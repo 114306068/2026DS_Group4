@@ -173,6 +173,7 @@ public class SearchEngine {
         for (WebPage rootPage : pages) {
             CompletableFuture<WebTree> task = CompletableFuture.supplyAsync(() -> {
                 WebTree tree = new WebTree(rootPage);
+                normalizeLongSocialTitle(rootPage);
                 if (rootPage.getSnippet() != null) {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
@@ -185,6 +186,7 @@ public class SearchEngine {
                     if (!fetchedTitle.isEmpty()) {
                         rootPage.setTitle(fetchedTitle);
                     }
+                    normalizeLongSocialTitle(rootPage);
                     String metaDesc = htmlHandler.getMetaDescription(rootDoc);
                     String bodyText = htmlHandler.getBodyText(rootDoc);
                     rootPage.setContent(metaDesc + " " + bodyText);
@@ -294,6 +296,7 @@ public class SearchEngine {
     }
 
     private WebTree buildFallbackTree(WebPage page, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
+        normalizeLongSocialTitle(page);
         if (page.getSnippet() != null) {
             page.setSnippet(cleanSnippetText(page.getSnippet()));
         }
@@ -305,6 +308,23 @@ public class SearchEngine {
             page.applyChineseAffinityBoost();
         }
         return fallback;
+    }
+
+    /**
+     * 若社群平台（IG / Threads / X）把整篇千字貼文塞進 title，將溢出文字轉移回 snippet 內文計分，
+     * 並把 title 精簡為 68 字以內，避免標題高倍率權重灌水與版面撐爆。
+     */
+    private void normalizeLongSocialTitle(WebPage page) {
+        if (page == null || page.getTitle() == null) return;
+        String rawTitle = page.getTitle().replaceAll("\\s+", " ").trim();
+        if (rawTitle.length() > 68) {
+            String overflowText = rawTitle.substring(68).trim();
+            String currentSnippet = page.getSnippet() != null ? page.getSnippet() : "";
+            if (!overflowText.isEmpty() && !currentSnippet.contains(overflowText.substring(0, Math.min(20, overflowText.length())))) {
+                page.setSnippet((overflowText + " " + currentSnippet).trim());
+            }
+            page.setTitle(HTMLHandler.normalizeTitle(rawTitle));
+        }
     }
 
     private String cleanSnippetText(String raw) {
