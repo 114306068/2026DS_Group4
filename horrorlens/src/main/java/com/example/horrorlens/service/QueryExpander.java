@@ -14,7 +14,12 @@ import java.util.Set;
 import java.util.SortedMap;
 
 /**
- * Lingua 全語系自動偵測與原生檢索擴充模組 (QueryExpander)
+ * Lingua 全語系自動偵測與多路檢索擴充模組 (QueryExpander)：
+ * 剔除易抓回社會新聞的單獨「恐怖」後綴，改為針對中文輸入產生：
+ * 1. expandedQuery（關鍵詞 + 恐怖電影）
+ * 2. horrorShortQuery（關鍵詞 + 恐怖片）
+ * 3. movieFallbackQuery（關鍵詞 + 電影）
+ * 三路互補召回後統一交由 WebPage 權重矩陣重新計分排序。
  */
 @Service
 public class QueryExpander {
@@ -25,13 +30,14 @@ public class QueryExpander {
         String langCode,
         String langLabel,
         String expandedQuery,
+        String horrorShortQuery,
         String zhCompanionQuery,
         String movieFallbackQuery,
         String intentTargetQuery
     ) {}
 
     private static final Map<Language, String> LANG_LABELS = Map.ofEntries(
-        Map.entry(Language.CHINESE,    "繁體中文 / 華語"),
+        Map.entry(Language.CHINESE,    "繁體中文 · 三路影視恐怖召回"),
         Map.entry(Language.ENGLISH,    "English · 華語優先雙軌"),
         Map.entry(Language.JAPANESE,   "日本語"),
         Map.entry(Language.KOREAN,     "한국어"),
@@ -101,7 +107,7 @@ public class QueryExpander {
     public DetectedQuery detectAndExpand(String input) {
         String clean = sanitize(input);
         if (clean.isEmpty()) {
-            return new DetectedQuery("AUTO", "Universal", "", "", "", "");
+            return new DetectedQuery("AUTO", "Universal", "", "", "", "", "");
         }
 
         String searchSubject = formatExactEntityIfShortLatin(clean);
@@ -129,6 +135,7 @@ public class QueryExpander {
             "EN/ZH",
             "英文專有名詞 · 華語優先",
             searchSubject + " horror movie",
+            "",
             searchSubject + " 恐怖電影",
             searchSubject + " 電影",
             buildIntentTargetQuery(clean)
@@ -159,9 +166,15 @@ public class QueryExpander {
         String horrorSuffix = HORROR_SUFFIX.getOrDefault(lang, "horror movie");
         String movieSuffix = MOVIE_ONLY_SUFFIX.getOrDefault(lang, "movie");
 
-        String horrorQuery = alreadyHasHorrorContext(rawClean, horrorSuffix)
+        boolean hasContext = alreadyHasHorrorContext(rawClean, horrorSuffix);
+        String horrorQuery = hasContext
             ? searchSubject
             : searchSubject + " " + horrorSuffix;
+
+        // 中文輸入額外產生「關鍵詞 + 恐怖片」作為互補召回路線（剔除單獨「恐怖」避免社會新聞）
+        String horrorShortQuery = (lang == Language.CHINESE && !hasContext)
+            ? searchSubject + " 恐怖片"
+            : "";
 
         String zhCompanion = (lang == Language.ENGLISH)
             ? (alreadyHasHorrorContext(rawClean, "恐怖") ? searchSubject : searchSubject + " 恐怖電影")
@@ -170,7 +183,7 @@ public class QueryExpander {
         String intentTargetQuery = buildIntentTargetQuery(rawClean);
         String movieFallback = searchSubject + " " + movieSuffix;
 
-        return new DetectedQuery(code, label, horrorQuery, zhCompanion, movieFallback, intentTargetQuery);
+        return new DetectedQuery(code, label, horrorQuery, horrorShortQuery, zhCompanion, movieFallback, intentTargetQuery);
     }
 
     private String buildIntentTargetQuery(String rawClean) {
@@ -182,7 +195,6 @@ public class QueryExpander {
         }
         String coreTitle = rawClean.replaceAll("(?i)(線上看|哪裡看|哪里看|串流|正版|片源|watch|streaming)", "").trim();
         if (coreTitle.isEmpty()) return "";
-        // 加上書名號精準鎖定片名，避免 HamiVideo 頁尾推薦《咒怨》導致無關電影混入
         boolean hasCjk = coreTitle.matches(".*[\\u4E00-\\u9FFF].*");
         return hasCjk ? ("\"《" + coreTitle + "》\" 線上看") : ("\"" + coreTitle + "\" streaming");
     }
