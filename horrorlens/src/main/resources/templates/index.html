@@ -388,6 +388,29 @@
             </p>
         </section>
 
+        <!-- 社會責任與危機關懷介入橫幅（偵測到自傷、霸凌、家暴等敏感詞時自動柔和浮現，不阻斷正常影視檢索） -->
+        <section id="careBanner" class="hidden max-w-3xl mx-auto mb-6 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-950/60 via-[#151c28] to-teal-950/50 border border-sky-700/60 shadow-lg shadow-sky-950/40">
+            <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-full bg-sky-900/70 border border-sky-500/50 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
+                    <i class="fa-solid fa-hand-holding-heart text-base"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <h3 id="careBannerTitle" class="font-bold text-sky-100 text-sm sm:text-base">
+                            你並不孤單，我們在這裡陪伴你
+                        </h3>
+                        <span class="font-reel-mono text-[10px] text-sky-300/80 px-2 py-0.5 rounded bg-sky-950/80 border border-sky-800/60 shrink-0">
+                            24H 免費心理與求助資源
+                        </span>
+                    </div>
+                    <p id="careBannerDesc" class="text-xs sm:text-sm text-sky-200/90 leading-relaxed mb-3">
+                        若您正在尋找相關題材的影視作品，下方仍為您保留完整搜尋結果；若您或身邊的朋友正經歷情緒低潮或困擾，歡迎隨時尋求專業溫暖的協助：
+                    </p>
+                    <div id="careHotlines" class="flex flex-wrap items-center gap-2 text-xs"></div>
+                </div>
+            </div>
+        </section>
+
         <section class="max-w-3xl mx-auto mb-8">
             <form id="searchForm" action="/" method="get" class="relative">
                 <input type="hidden" name="apiKey" id="hiddenApiKey">
@@ -529,15 +552,6 @@
             </div>
 
             <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
-
-            <!-- 當所有結果皆為低相關度時顯示的空片庫提示卡 -->
-            <div id="allPendingNotice" class="hidden my-6 text-center p-7 rounded-2xl bg-stone-950/90 border border-red-950/70">
-                <i class="fa-solid fa-ghost text-3xl text-red-700/80 mb-2.5"></i>
-                <h3 class="font-horror-title text-lg font-bold text-stone-200 mb-1.5">未發現與此關鍵字高度相符的恐怖電影</h3>
-                <p class="text-xs sm:text-sm text-stone-400">
-                    系統已自動將關聯度極低的背景結果收納至下方待定檔案區，以避免無關片單干擾您的檢索。
-                </p>
-            </div>
 
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
@@ -1233,15 +1247,14 @@
                     else highCards.push(c);
                 });
 
-                // 只要有任何低關聯結果（包含全部皆低關聯的情況），一律收納進底部待定區，絕不硬塞在主畫面
-                if (pendingCards.length > 0) {
+                // 若至少有 1 卷高關聯結果，才把低關聯結果收進底部待定區；若全數皆低則直接展示避免空白
+                if (highCards.length > 0 && pendingCards.length > 0) {
                     cards = highCards;
                     lowRelevanceCards = pendingCards;
                     const drawer = document.getElementById('lowRelevanceDrawer');
                     const container = document.getElementById('lowRelevanceContainer');
                     const btnText = document.getElementById('lowRelevanceBtnText');
                     const primaryLabel = document.getElementById('primaryCountLabel');
-                    const allPendingNotice = document.getElementById('allPendingNotice');
 
                     if (drawer && container && btnText) {
                         lowRelevanceCards.forEach(c => {
@@ -1254,10 +1267,6 @@
                     }
                     if (primaryLabel) {
                         primaryLabel.textContent = String(cards.length);
-                    }
-                    if (cards.length === 0 && allPendingNotice) {
-                        allPendingNotice.classList.remove('hidden');
-                        bar.classList.add('hidden');
                     }
                 } else {
                     cards = allCards;
@@ -1436,10 +1445,91 @@
         const shiftPosterCarousel = (dir) => PosterCarouselModule.shift(dir);
         const toggleChildren = (id) => document.getElementById(id)?.classList.toggle('hidden');
 
+        const CareSupportModule = (() => {
+            const CRISIS_RULES = [
+                {
+                    type: 'suicide',
+                    pattern: /(自殺|輕生|自殘|割腕|想死|尋死|結束生命|活下去|燒炭|跳樓|憂鬱症|suicide|self-harm|kill myself)/i,
+                    title: '你並不孤單，請給自己一個被傾聽的機會',
+                    desc: '若您正在尋找相關題材的影視作品，下方仍為您保留完整搜尋結果；但如果您或身邊親友正處於痛苦與低潮，請撥打以下 24 小時免付費專線，隨時都有人願意陪您聊聊：',
+                    lines: [
+                        { name: '衛福部安心專線 1925（24H免費）', tel: '1925', icon: 'fa-phone' },
+                        { name: '生命線協談專線 1995', tel: '1995', icon: 'fa-heart-pulse' },
+                        { name: '張老師輔導專線 1980', tel: '1980', icon: 'fa-comments' }
+                    ]
+                },
+                {
+                    type: 'bullying',
+                    pattern: /(霸凌|校園霸凌|網路霸凌|職場霸凌|被排擠|被欺負|bully|bullying)/i,
+                    title: '面對霸凌與傷害，你不需要獨自承受',
+                    desc: '若您正在檢索相關題材電影，下方仍為您提供完整片庫結果；若您或身邊的人正在經歷校園、網路或職場霸凌，可隨時聯繫以下官方保護與諮詢管道：',
+                    lines: [
+                        { name: '教育部反霸凌專線 1953（24H免費）', tel: '1953', icon: 'fa-shield-heart' },
+                        { name: '衛福部安心專線 1925', tel: '1925', icon: 'fa-phone' },
+                        { name: '婦幼保護專線 113', tel: '113', icon: 'fa-hand-holding-heart' }
+                    ]
+                },
+                {
+                    type: 'abuse',
+                    pattern: /(家暴|家庭暴力|兒虐|虐待|性侵|性騷擾|domestic violence|abuse)/i,
+                    title: '保護自己永遠是第一順位，尋求協助並不丟臉',
+                    desc: '下方仍為您保留相關影視搜尋結果；若您或親友正遭受暴力、虐待或騷擾威脅，請立即撥打 24 小時免費保護專線獲得即時支援：',
+                    lines: [
+                        { name: '全國保護專線 113（24H免費）', tel: '113', icon: 'fa-shield-halved' },
+                        { name: '警政報案專線 110', tel: '110', icon: 'fa-phone-volume' },
+                        { name: '衛福部安心專線 1925', tel: '1925', icon: 'fa-heart' }
+                    ]
+                }
+            ];
+
+            function evaluate(text) {
+                const banner = document.getElementById('careBanner');
+                const titleEl = document.getElementById('careBannerTitle');
+                const descEl = document.getElementById('careBannerDesc');
+                const linesEl = document.getElementById('careHotlines');
+                if (!banner || !titleEl || !descEl || !linesEl) return;
+
+                const clean = (text || '').trim();
+                if (!clean) {
+                    banner.classList.add('hidden');
+                    return;
+                }
+
+                const matched = CRISIS_RULES.find(rule => rule.pattern.test(clean));
+                if (!matched) {
+                    banner.classList.add('hidden');
+                    return;
+                }
+
+                titleEl.textContent = matched.title;
+                descEl.textContent = matched.desc;
+                linesEl.innerHTML = matched.lines.map(l => `
+                    <a href="tel:${l.tel}"
+                       class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-900/75 hover:bg-sky-800 text-sky-100 border border-sky-500/50 font-medium transition-colors">
+                        <i class="fa-solid ${l.icon} text-[11px] text-sky-300"></i>
+                        <span>${l.name}</span>
+                    </a>
+                `).join('');
+                banner.classList.remove('hidden');
+            }
+
+            function init() {
+                const input = document.getElementById('searchInput');
+                if (!input) return;
+                // 1. 頁面載入若已帶有敏感查詢字詞，立即顯示關懷橫幅
+                evaluate(input.value);
+                // 2. 使用者打字輸入當下即温和提示，不阻斷送出搜尋
+                input.addEventListener('input', () => evaluate(input.value));
+            }
+
+            return { init };
+        })();
+
         document.addEventListener('DOMContentLoaded', () => {
             ApiKeyModule.syncToForm();
             ApiKeyModule.cleanUrlParam();
             SearchUIModule.init();
+            CareSupportModule.init();
             AutocompleteModule.init();
             HighlightModule.apply();
             CategoryFilterModule.init();
