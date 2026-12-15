@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
  * 網頁節點資料與計分模型 (WebPage)：
  * 1. 具備「主題關聯主導 × 背景詞飽和上限」正交權重分配模型：
  *    - 泛用背景詞（恐怖、電影）設定飽和上限（32.0），防止維基總覽或大雜燴片單靠重複出現背景詞灌水霸榜；
- *    - 查詢主題關聯度（字面命中或核心實詞字根關聯）佔總分主導地位，確保相關電影穩居前排。
+ *    - 若使用者有輸入查詢詞，網頁必須具備「字面命中」或「核心實詞字根關聯」才予以計分，
+ *      零主題關聯的純背景網頁直接歸零淘汰，確保無 AI 時純規則也絕不拿無關恐怖片充數。
  * 2. 具備「搜尋意圖動態加權 (Intent-Aware Boost)」與盜版網站零容忍淘汰。
  */
 public class WebPage {
@@ -174,12 +175,9 @@ public class WebPage {
             }
         }
 
-        // 3. 權威與串流加權（僅在具備主題關聯時完整發放；若零主題關聯則大幅折減，避免維基《恐怖電影》靠網域加分霸榜）
-        double effectiveAuthorityBonus = (topicRelevanceScore > 0.0)
-            ? (domainAdjustment + intentAdjustment + mediaCompensation)
-            : (domainAdjustment * 0.25);
+        double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation;
 
-        // 【第一層：純恐怖電影主力層】具備實質核心恐怖語境 (coreHorrorScore >= 2.4) 且具備實質影視語境
+        // 【第一層：純恐怖電影主力層】必須具備實質核心恐怖語境 + 影視語境 + 主題關聯（零關聯網頁直接歸零，不拿無關片充數）
         if (coreHorrorScore >= 2.4 && hasSolidFilmContext) {
             if (topicRelevanceScore > 0.0) {
                 double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + 15.0;
@@ -190,10 +188,8 @@ public class WebPage {
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
             } else {
-                // 零主題關聯的泛恐怖電影（如維基《恐怖電影》或無關的《嘎啦》）：壓縮在 18~32 分候補墊底區
-                double backgroundOnlyScore = (cappedDomainPurity * 0.65) + effectiveAuthorityBonus + negativeScore;
-                this.score = Math.max(0.0, Math.min(32.0, Math.round(backgroundOnlyScore * 10.0) / 10.0));
-                return this.score;
+                this.score = 0.0;
+                return 0.0;
             }
         }
 

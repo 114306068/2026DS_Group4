@@ -530,6 +530,15 @@
 
             <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
 
+            <!-- 當所有結果皆為低相關度時顯示的空片庫提示卡 -->
+            <div id="allPendingNotice" class="hidden my-6 text-center p-7 rounded-2xl bg-stone-950/90 border border-red-950/70">
+                <i class="fa-solid fa-ghost text-3xl text-red-700/80 mb-2.5"></i>
+                <h3 class="font-horror-title text-lg font-bold text-stone-200 mb-1.5">未發現與此關鍵字高度相符的恐怖電影</h3>
+                <p class="text-xs sm:text-sm text-stone-400">
+                    系統已自動將關聯度極低的背景結果收納至下方待定檔案區，以避免無關片單干擾您的檢索。
+                </p>
+            </div>
+
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
                      th:data-title="${tree.root.page.title}"
@@ -1224,14 +1233,15 @@
                     else highCards.push(c);
                 });
 
-                // 若至少有 1 卷高關聯結果，才把低關聯結果收進底部待定區；若全數皆低則直接展示避免空白
-                if (highCards.length > 0 && pendingCards.length > 0) {
+                // 只要有任何低關聯結果（包含全部皆低關聯的情況），一律收納進底部待定區，絕不硬塞在主畫面
+                if (pendingCards.length > 0) {
                     cards = highCards;
                     lowRelevanceCards = pendingCards;
                     const drawer = document.getElementById('lowRelevanceDrawer');
                     const container = document.getElementById('lowRelevanceContainer');
                     const btnText = document.getElementById('lowRelevanceBtnText');
                     const primaryLabel = document.getElementById('primaryCountLabel');
+                    const allPendingNotice = document.getElementById('allPendingNotice');
 
                     if (drawer && container && btnText) {
                         lowRelevanceCards.forEach(c => {
@@ -1244,6 +1254,10 @@
                     }
                     if (primaryLabel) {
                         primaryLabel.textContent = String(cards.length);
+                    }
+                    if (cards.length === 0 && allPendingNotice) {
+                        allPendingNotice.classList.remove('hidden');
+                        bar.classList.add('hidden');
                     }
                 } else {
                     cards = allCards;
