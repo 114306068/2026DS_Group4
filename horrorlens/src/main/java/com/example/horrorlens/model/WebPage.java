@@ -161,20 +161,20 @@ public class WebPage {
 
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 4.0;
-
-        // 排除與查詢主題無關的「恐怖電影 / 恐怖片」類型總覽百科頁（例如查「髮廊」卻跑出「恐怖電影 - 維基百科」）
+        // 排除與查詢主題無關的「恐怖電影 - 維基百科」類型總覽百科頁（不誤殺包含具體片名或影評的文章）
         if (isGenericHorrorGenreOverview(safeTitle, userQueryTerms)) {
             this.score = 0.0;
             return 0.0;
         }
 
-        // 門檻 1（字根重疊語意同義詞救回機制）：
-        // 當使用者搜「髮廊」，搜尋引擎抓回《恐怖理髮店》《美髮屍》時，雖無完整「髮廊」二字，
-        // 但共享核心實詞字根「髮」（hasCharacterOverlap），且具備高純度恐怖與實質影視訊號，予以保留！
-        // 反之，完全沒有字根重疊的「恐怖電影維基百科」或無關鬼片會被精準擋掉。
+        // 門檻 1（語意同義詞救回機制）：
+        // 當使用者搜「髮廊」，搜尋引擎抓回《恐怖理髮店》《美髮屍》《鬼髮》時，雖無完整「髮廊」二字，
+        // 只要具備高純度恐怖 (coreHorrorScore >= 3.6) 與實質影視訊號 (hasSolidFilmContext) 即予以放行，
+        // 若同時共享核心實詞字根（如「髮」）再額外給予 +18 分獎勵，其餘交由 AiReranker 語意把關！
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
-            if (coreHorrorScore >= 4.8 && hasSolidFilmContext && hasSharedCoreCharacter(safeTitle, safeBody, userQueryTerms)) {
-                double semanticMatchScore = filmScore + coreHorrorScore + negativeScore + domainAdjustment + intentAdjustment + 18.0;
+            if (coreHorrorScore >= 3.6 && hasSolidFilmContext) {
+                double charBonus = hasSharedCoreCharacter(safeTitle, safeBody, userQueryTerms) ? 18.0 : 0.0;
+                double semanticMatchScore = filmScore + coreHorrorScore + negativeScore + domainAdjustment + intentAdjustment + charBonus;
                 this.score = Math.max(0.0, Math.round(semanticMatchScore * 10.0) / 10.0);
                 return this.score;
             }
@@ -370,8 +370,8 @@ public class WebPage {
     }
 
     /**
-     * 過濾泛論型的「恐怖電影 - 維基百科 / 恐怖片類型解析 / 綜合片單」總覽條目，
-     * 避免使用者查詢特定主題（如「髮廊」）時被大雜燴百科靠著高頻「恐怖電影」字眼霸榜
+     * 僅精準過濾維基百科的「恐怖電影 / Horror film」總覽百科條目，
+     * 避免誤殺標題開頭寫「恐怖電影｜《某片名》」的真實電影介紹與影評
      */
     private boolean isGenericHorrorGenreOverview(String safeTitle, List<String> userQueryTerms) {
         if (safeTitle == null || userQueryTerms == null || userQueryTerms.isEmpty()) return false;
@@ -381,8 +381,7 @@ public class WebPage {
                 || t.equalsIgnoreCase("horror movie") || t.equalsIgnoreCase("horror film"));
         if (userAskedGeneric) return false;
 
-        return lowerTitle.matches("^(恐怖電影|恐怖片|驚悚電影|horror film|horror movie)\\s*[-–—|｜:：].*")
-            || lowerTitle.matches(".*(恐怖電影|恐怖片|驚悚片)(類型|發展史|演進|歷史|百科|定義|分類).*");
+        return lowerTitle.matches("^(恐怖電影|恐怖片|驚悚電影|horror film|horror movie)\\s*[-–—|｜]\\s*(維基百科|wikipedia).*");
     }
 
     public String getUrl() { return url; }

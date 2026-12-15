@@ -482,6 +482,13 @@
                     <i class="fa-solid fa-terminal text-[10px] text-amber-500"></i>
                     <span th:text="${nativeQuery != null ? nativeQuery : query}">파묘 공포 영화</span>
                 </span>
+                <span th:if="${aiStatusMessage != null}"
+                      th:classappend="${aiActive} ? 'border-purple-700/60 bg-purple-950/50 text-purple-200' : 'border-amber-800/60 bg-amber-950/40 text-amber-300'"
+                      class="px-2.5 py-1 rounded border inline-flex items-center gap-1.5">
+                    <i th:classappend="${aiActive} ? 'fa-solid fa-wand-magic-sparkles text-purple-400' : 'fa-solid fa-triangle-exclamation text-amber-400'"
+                       class="text-[10px]"></i>
+                    <span th:text="${aiStatusMessage}">AI 狀態</span>
+                </span>
             </div>
         </section>
 

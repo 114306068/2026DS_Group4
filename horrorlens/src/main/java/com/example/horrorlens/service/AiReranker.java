@@ -41,10 +41,11 @@ public class AiReranker {
     @Value("${anthropic.apiKey:}")
     private String apiKey;
 
-    @Value("${anthropic.model:claude-haiku-4-5-20251001}")
+    @Value("${anthropic.model:claude-3-5-haiku-latest}")
     private String model;
 
     private volatile AnthropicClient client;
+    private volatile String lastStatusMessage = "尚未執行 AI 評審";
 
     private final Map<String, CachedAiAnalysis> cache = new ConcurrentHashMap<>();
 
@@ -94,24 +95,24 @@ public class AiReranker {
         List<WebTree> candidates = new ArrayList<>(ranked.subList(0, Math.min(MAX_CANDIDATES, ranked.size())));
         List<WebTree> rest = new ArrayList<>(ranked.subList(candidates.size(), ranked.size()));
 
+        long startMs = System.currentTimeMillis();
         CachedAiAnalysis analysis;
         try {
             analysis = judge(c, query.trim(), candidates);
         } catch (Exception e) {
+            String errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            if (errMsg.length() > 80) errMsg = errMsg.substring(0, 80) + "...";
+            this.lastStatusMessage = "AI 呼叫失敗 (" + errMsg + ")";
             System.err.println("[AiReranker] AI 評分失敗，改用規則排序：" + e.getMessage());
             return ranked;
         }
         if (analysis == null || analysis.judgementsByUrl().isEmpty()) {
+            this.lastStatusMessage = "AI 未回傳有效評分結果";
             return ranked;
         }
 
-        double maxRule = candidates.stream().mapToDouble(WebTree::getRuleScore).max().orElse(1.0);
-        if (maxRule <= 0) maxRule = 1.0;
-
-        for (WebTree tree : candidates) {
-            String url = tree.getRoot().getPage().getUrl();
-            Judgement j = analysis.judgementsByUrl().get(url);
-            double ruleNorm = tree.getRuleScore() / maxRule;
+        long elapsedMs = System.currentTimeMillis() - startMs;
+        this.lastStatusMessage = "Claude AI 評審運作中 (" + model + " · " + elapsedMs + "ms)";
             if (j != null) {
                 int aiScore = Math.max(0, Math.min(10, j.score()));
                 String tagPrefix = (j.subGenre() != null && !j.subGenre().isBlank()) ? "[" + j.subGenre() + "] " : "";
@@ -199,19 +200,31 @@ public class AiReranker {
         return null;
     }
 
+    public String getLastStatusMessage() {
+        return lastStatusMessage;
+    }
+
+    public boolean isAiActive() {
+        return lastStatusMessage != null && lastStatusMessage.startsWith("Claude AI 評審運作中");
+    }
+
     private AnthropicClient getClient() {
-        if (!enabled) return null;
+        if (!enabled) {
+            this.lastStatusMessage = "AI 功能已停用 (anthropic.enabled=false)";
+            return null;
+        }
         if (client == null) {
             synchronized (this) {
                 if (client == null) {
                     String key = (apiKey != null && !apiKey.isBlank()) ? apiKey.trim() : System.getenv("ANTHROPIC_API_KEY");
                     if (key == null || key.isBlank()) {
+                        this.lastStatusMessage = "未偵測到 ANTHROPIC_API_KEY（目前僅用規則計分）";
                         System.err.println("[AiReranker] 未偵測到 ANTHROPIC_API_KEY，略過 AI 評分。");
                         return null;
                     }
                     client = AnthropicOkHttpClient.builder()
                         .apiKey(key)
-                        .timeout(Duration.ofSeconds(12))
+                        .timeout(Duration.ofSeconds(15))
                         .maxRetries(1)
                         .build();
                 }

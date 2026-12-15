@@ -1,6 +1,7 @@
 package com.example.horrorlens.controller;
 
 import com.example.horrorlens.model.WebTree;
+import com.example.horrorlens.service.AiReranker;
 import com.example.horrorlens.service.QueryExpander;
 import com.example.horrorlens.service.RelativeKeywordExtractor;
 import com.example.horrorlens.service.SearchEngine;
@@ -37,10 +38,16 @@ public class SearchController {
 
     private final SearchEngine searchEngine;
     private final RelativeKeywordExtractor relativeKeywordExtractor;
+    private final AiReranker aiReranker;
 
-    public SearchController(SearchEngine searchEngine, RelativeKeywordExtractor relativeKeywordExtractor) {
+    public SearchController(
+        SearchEngine searchEngine,
+        RelativeKeywordExtractor relativeKeywordExtractor,
+        AiReranker aiReranker
+    ) {
         this.searchEngine = searchEngine;
         this.relativeKeywordExtractor = relativeKeywordExtractor;
+        this.aiReranker = aiReranker;
     }
 
     @GetMapping("/")
@@ -67,6 +74,8 @@ public class SearchController {
             model.addAttribute("detectedLangCode", detected.langCode());
             model.addAttribute("detectedLangLabel", detected.langLabel());
             model.addAttribute("nativeQuery", detected.expandedQuery());
+            model.addAttribute("aiStatusMessage", aiReranker.getLastStatusMessage());
+            model.addAttribute("aiActive", aiReranker.isAiActive());
         }
 
         return "index";
