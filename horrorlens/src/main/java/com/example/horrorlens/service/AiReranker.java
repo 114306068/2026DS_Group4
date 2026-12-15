@@ -32,8 +32,8 @@ public class AiReranker {
 
     private static final int MAX_CANDIDATES = 8;
     private static final int CONTENT_CHARS = 750;
-    private static final double AI_WEIGHT = 0.6;
-    private static final double RULE_WEIGHT = 0.4;
+    private static final double AI_WEIGHT = 0.7;
+    private static final double RULE_WEIGHT = 0.3;
 
     @Value("${anthropic.enabled:true}")
     private boolean enabled;
@@ -154,7 +154,10 @@ public class AiReranker {
                 int aiScore = Math.max(0, Math.min(10, j.score()));
                 String tagPrefix = (j.subGenre() != null && !j.subGenre().isBlank()) ? "[" + j.subGenre() + "] " : "";
                 String spoilerTag = j.hasSpoiler() ? " ⚠️含劇透" : "";
-                tree.setAiResult(aiScore, tagPrefix + j.reason() + spoilerTag, AI_WEIGHT * (aiScore / 10.0) + RULE_WEIGHT * ruleNorm);
+                double rawBlended = AI_WEIGHT * (aiScore / 10.0) + RULE_WEIGHT * ruleNorm;
+                // 若 AI 判定與查詢無關 (0~2分)，施加相關度折減，避免僅靠背景關鍵字高分的離題網頁佔據前排
+                double finalBlended = (aiScore <= 2) ? rawBlended * 0.45 : rawBlended;
+                tree.setAiResult(aiScore, tagPrefix + j.reason() + spoilerTag, finalBlended);
             } else {
                 tree.setAiResult(null, null, AI_WEIGHT * 0.5 + RULE_WEIGHT * ruleNorm);
             }
