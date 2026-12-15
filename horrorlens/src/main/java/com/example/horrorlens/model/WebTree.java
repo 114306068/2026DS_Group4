@@ -1,6 +1,6 @@
 package com.example.horrorlens.model;
 
-//import java.util.ArrayList;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -61,10 +61,12 @@ public class WebTree {
         return root.getNodeScore();
     }
 
-    // ===== AI 重新排序結果（未啟用 AI 時皆為 null） =====
+    // ===== AI 重新排序與午夜策展人導讀結果（未啟用 AI 時皆為 null） =====
     private Integer aiScore;
     private String aiReason;
     private Double blendedScore;
+    private String aiCuratorSummary;
+    private List<String> aiSuggestedRefinements = new ArrayList<>();
 
     /** 規則計分 (TreeScore)，與 getScore() 相同，供 AI 混合排序時明確取用 */
     public double getRuleScore() {
@@ -89,6 +91,22 @@ public class WebTree {
     /** 混合排序分數 0–1；未經 AI 排序時退回規則分數 */
     public double getBlendedScore() {
         return blendedScore != null ? blendedScore : getRuleScore();
+    }
+
+    public String getAiCuratorSummary() {
+        return aiCuratorSummary;
+    }
+
+    public void setAiCuratorSummary(String aiCuratorSummary) {
+        this.aiCuratorSummary = aiCuratorSummary;
+    }
+
+    public List<String> getAiSuggestedRefinements() {
+        return aiSuggestedRefinements;
+    }
+
+    public void setAiSuggestedRefinements(List<String> aiSuggestedRefinements) {
+        this.aiSuggestedRefinements = aiSuggestedRefinements != null ? aiSuggestedRefinements : new ArrayList<>();
     }
 
     public WebNode getRoot() {

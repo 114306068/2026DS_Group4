@@ -102,7 +102,10 @@ public class WebPage {
             : (this.snippet != null ? this.snippet : "");
 
         double filmScore = 0.0;
-        double horrorScore = 0.0;
+        double filmTitleScore = 0.0;
+        double coreHorrorScore = 0.0;
+        double tier2HorrorScore = 0.0;
+        double horrorTitleScore = 0.0;
         double negativeScore = 0.0;
 
         for (Keyword kw : keywordList.getKeywords()) {
@@ -112,27 +115,36 @@ public class WebPage {
             if (titleMatches == 0 && bodyMatches == 0) continue;
 
             switch (kw.getCategory()) {
-                case FILM -> filmScore += (titleMatches * 5.0 + bodyMatches * 2.0) * kw.getWeight();
-                case HORROR, ENTITY -> horrorScore += (titleMatches * 4.0 + bodyMatches * 2.0) * kw.getWeight();
+                case FILM -> {
+                    filmTitleScore += (titleMatches * 5.0) * kw.getWeight();
+                    filmScore += (titleMatches * 5.0 + bodyMatches * 2.0) * kw.getWeight();
+                }
+                case HORROR, ENTITY -> {
+                    horrorTitleScore += (titleMatches * 4.0) * kw.getWeight();
+                    double pts = (titleMatches * 4.0 + bodyMatches * 2.0) * kw.getWeight();
+                    if (kw.getWeight() >= 1.0) {
+                        coreHorrorScore += pts;
+                    } else {
+                        tier2HorrorScore += pts;
+                    }
+                }
                 case NEGATIVE -> negativeScore += (titleMatches + bodyMatches) * kw.getWeight();
             }
         }
 
+        double horrorScore = coreHorrorScore + tier2HorrorScore;
         double queryScore = 0.0;
         int matchedDistinctTerms = 0;
-        if (userQueryTerms != null && !userQueryTerms.isEmpty()) {
-            for (String qTerm : userQueryTerms) {
-                int qTitle = Math.min(countKeyword(safeTitle, qTerm), 3);
-                int qBody = Math.min(countKeyword(safeBody, qTerm), 6);
+
+        if (userQueryTerms != null) {
+            for (String term : userQueryTerms) {
+                if (!isMeaningfulTerm(term)) continue;
+                int qTitle = Math.min(countKeyword(safeTitle, term), 2);
+                int qBody = Math.min(countKeyword(safeBody, term), 5);
                 if (qTitle > 0 || qBody > 0) {
+                    matchedDistinctTerms++;
                     queryScore += (qTitle * 10.0 + qBody * 4.5);
-                    if (isMeaningfulTerm(qTerm)) {
-                        matchedDistinctTerms++;
-                    }
                 }
-            }
-            if (matchedDistinctTerms >= 2) {
-                queryScore *= (1.0 + 0.15 * (matchedDistinctTerms - 1));
             }
         }
 
@@ -147,32 +159,42 @@ public class WebPage {
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
         double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation;
 
-        // 門檻 1：完全沒有命中使用者輸入的核心詞，直接淘汰
+        boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
+        // 要求具備「實質影視訊號」（標題有電影詞、或內文出現至少 2 次影視詞如導演/上映/劇情/影評、或來自權威影視網域）
+        // 防止「半夜髮廊靈異事件 / 髮廊恐怖消費」這類僅在側邊欄導覽列沾到 1 個「電影」字眼的社會新聞混入
+        boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 4.0;
+
+        // 門檻 1（語意同義詞救回機制）：
+        // 當使用者搜「髮廊」，搜尋引擎透過語意聯想抓回《恐怖理髮店》《美髮屍》（字面無「髮廊」但確實是該題材恐怖電影）時，
+        // 只要同時具備高純度核心恐怖分 (coreHorrorScore >= 4.8) 與實質影視訊號 (hasSolidFilmContext)，即給予同義實體保留分！
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
+            if (coreHorrorScore >= 4.8 && hasSolidFilmContext) {
+                double semanticMatchScore = filmScore + coreHorrorScore + negativeScore + domainAdjustment + intentAdjustment + 18.0;
+                this.score = Math.max(0.0, Math.round(semanticMatchScore * 10.0) / 10.0);
+                return this.score;
+            }
             this.score = 0.0;
             return 0.0;
         }
 
-        boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
-        boolean hasFilmContext = filmScore > 0.0 || isVerifiedMovieDomain;
+        boolean hasTitleCinemaOrHorrorSignal = filmTitleScore > 0.0 || horrorTitleScore > 0.0 || isVerifiedMovieDomain;
 
         // 雙層防護計分架構：
-        // 【第一層：純恐怖電影主力層】同時具備實質恐怖語境 (horrorScore >= 2.4) 與影視語境，給予完整高分與類型純度加成
-        if (horrorScore >= 2.4 && hasFilmContext) {
+        // 【第一層：純恐怖電影主力層】同時具備實質核心恐怖語境 (coreHorrorScore >= 2.4) 與「實質影視語境 (hasSolidFilmContext)」
+        if (coreHorrorScore >= 2.4 && hasSolidFilmContext && (hasTitleCinemaOrHorrorSignal || coreHorrorScore >= 6.0)) {
             rawTotal += 25.0;
             this.score = Math.max(0.0, Math.round(rawTotal * 10.0) / 10.0);
             return this.score;
         }
 
-        // 【第二層：一般電影／次要驚悚降級層】若具備明確影視語境 (hasFilmContext)，且帶有少量驚悚/災難/生存詞 (horrorScore > 0)，
-        // 允許進入候選但「大幅調降權重 (×0.45)」，確保排在所有純恐怖電影之後，同時兼顧冷門電影的召回容錯
-        if (hasFilmContext && horrorScore > 0.0) {
+        // 【第二層：一般電影／次要驚悚降級層】必須「標題明確帶有電影/驚悚詞」或「來自權威影視網域」，才允許用次要驚悚詞降權入榜
+        if (hasTitleCinemaOrHorrorSignal && hasSolidFilmContext && horrorScore > 0.0) {
             double tier2Total = (filmScore + horrorScore + queryScore * 0.5 + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation) * 0.45;
             this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
             return this.score;
         }
 
-        // 既無實質恐怖語境、又無影視語境的純日常雜訊（如食譜、數學、一般社會新聞），直接歸零淘汰
+        // 非電影社會新聞／靈異八卦／食譜雜訊，直接歸零淘汰
         this.score = 0.0;
         return 0.0;
     }

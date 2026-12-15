@@ -111,16 +111,17 @@ public class SearchEngine {
 
             for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
-        } else if (detected.intentTargetQuery() != null && !detected.intentTargetQuery().isEmpty()) {
+        } else if (detected.horrorShortQuery() != null && !detected.horrorShortQuery().isEmpty()) {
+            // 中文輸入並行發出「恐怖電影 關鍵詞」與「關鍵詞 恐怖片」雙路互補召回（如「恐怖電影 髮廊」+「髮廊 恐怖片」）
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 12, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 15, customApiKey), crawlerPool
             );
-            CompletableFuture<List<WebPage>> streamFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.intentTargetQuery(), 6, customApiKey), crawlerPool
+            CompletableFuture<List<WebPage>> shortFuture = CompletableFuture.supplyAsync(
+                () -> tavilyQuery.query(detected.horrorShortQuery(), 10, customApiKey), crawlerPool
             );
 
-            for (WebPage p : streamFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
             for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
         } else {
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);

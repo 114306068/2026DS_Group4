@@ -167,11 +167,11 @@ public class QueryExpander {
         String movieSuffix = MOVIE_ONLY_SUFFIX.getOrDefault(lang, "movie");
 
         boolean hasContext = alreadyHasHorrorContext(rawClean, horrorSuffix);
+        // 中文輸入把「恐怖電影」置前鎖定領域語境，並搭配「關鍵詞 + 恐怖片」做雙向互補召回
         String horrorQuery = hasContext
             ? searchSubject
-            : searchSubject + " " + horrorSuffix;
+            : (lang == Language.CHINESE ? "恐怖電影 " + searchSubject : searchSubject + " " + horrorSuffix);
 
-        // 中文輸入額外產生「關鍵詞 + 恐怖片」作為互補召回路線（剔除單獨「恐怖」避免社會新聞）
         String horrorShortQuery = (lang == Language.CHINESE && !hasContext)
             ? searchSubject + " 恐怖片"
             : "";
