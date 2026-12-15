@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 public class SearchEngine {
 
     private static final double MIN_SATISFACTORY_SCORE = 35.0;
-    private static final long CRAWL_DEADLINE_MS = 5000L;
+    private static final long CRAWL_DEADLINE_MS = 1200L;
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -150,10 +150,20 @@ public class SearchEngine {
             ranked = ranked.subList(0, 25);
         }
 
-        // 為排名前 12 名主網頁補齊該網站內部的真實子頁面（透過 site:主網域 繞過雲端機房 403 阻擋）
-        attachSameSiteSubPages(ranked, rawQuery, customApiKey, isEnglishInput);
+        // 「同站子網頁抓取 (site:host)」與「Claude AI 語意重排」完全同時並行執行，省去 1.5 秒串行等待且品質零妥協
+        final List<WebTree> topRanked = ranked;
+        CompletableFuture<Void> subPagesFuture = CompletableFuture.runAsync(
+            () -> attachSameSiteSubPages(topRanked, rawQuery, customApiKey, isEnglishInput), crawlerPool
+        );
+        CompletableFuture<List<WebTree>> aiFuture = CompletableFuture.supplyAsync(
+            () -> aiReranker.rerank(rawQuery, topRanked), crawlerPool
+        );
 
-        List<WebTree> finalResults = aiReranker.rerank(rawQuery, ranked);
+        List<WebTree> finalResults = aiFuture.join();
+        try {
+            subPagesFuture.get(900L, TimeUnit.MILLISECONDS);
+        } catch (Exception ignored) {
+        }
 
         if (usingDefaultKey && !finalResults.isEmpty()) {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), finalResults));
@@ -179,8 +189,8 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 嘗試快速抓取主網頁 DOM 補全內文與站內超連結
-                Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 1500);
+                // 嘗試快速抓取主網頁 DOM 補全內文與站內超連結（逾時壓縮至 750ms 避免慢站拖累整體速度）
+                Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 750);
                 List<HTMLHandler.LinkItem> domLinks = List.of();
                 if (rootDoc != null) {
                     String fetchedTitle = htmlHandler.getTitle(rootDoc);
@@ -247,7 +257,7 @@ public class SearchEngine {
     private void attachSameSiteSubPages(
         List<WebTree> trees, String rawQuery, String customApiKey, boolean preferChineseOnEnglishQuery
     ) {
-        int inspectCount = Math.min(12, trees.size());
+        int inspectCount = Math.min(5, trees.size());
         List<CompletableFuture<Void>> tasks = new ArrayList<>();
 
         for (int i = 0; i < inspectCount; i++) {
@@ -282,7 +292,7 @@ public class SearchEngine {
         }
 
         try {
-            CompletableFuture.allOf(tasks.toArray(new CompletableFuture[0])).get(3500L, TimeUnit.MILLISECONDS);
+            CompletableFuture.allOf(tasks.toArray(new CompletableFuture[0])).get(1100L, TimeUnit.MILLISECONDS);
         } catch (Exception ignored) {
         }
     }

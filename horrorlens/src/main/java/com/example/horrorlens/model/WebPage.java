@@ -160,15 +160,20 @@ public class WebPage {
         double rawTotal = filmScore + horrorScore + queryScore + negativeScore + domainAdjustment + intentAdjustment + mediaCompensation;
 
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
-        // 要求具備「實質影視訊號」（標題有電影詞、或內文出現至少 2 次影視詞如導演/上映/劇情/影評、或來自權威影視網域）
-        // 防止「半夜髮廊靈異事件 / 髮廊恐怖消費」這類僅在側邊欄導覽列沾到 1 個「電影」字眼的社會新聞混入
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 4.0;
 
-        // 門檻 1（語意同義詞救回機制）：
-        // 當使用者搜「髮廊」，搜尋引擎透過語意聯想抓回《恐怖理髮店》《美髮屍》（字面無「髮廊」但確實是該題材恐怖電影）時，
-        // 只要同時具備高純度核心恐怖分 (coreHorrorScore >= 4.8) 與實質影視訊號 (hasSolidFilmContext)，即給予同義實體保留分！
+        // 排除與查詢主題無關的「恐怖電影 / 恐怖片」類型總覽百科頁（例如查「髮廊」卻跑出「恐怖電影 - 維基百科」）
+        if (isGenericHorrorGenreOverview(safeTitle, userQueryTerms)) {
+            this.score = 0.0;
+            return 0.0;
+        }
+
+        // 門檻 1（字根重疊語意同義詞救回機制）：
+        // 當使用者搜「髮廊」，搜尋引擎抓回《恐怖理髮店》《美髮屍》時，雖無完整「髮廊」二字，
+        // 但共享核心實詞字根「髮」（hasCharacterOverlap），且具備高純度恐怖與實質影視訊號，予以保留！
+        // 反之，完全沒有字根重疊的「恐怖電影維基百科」或無關鬼片會被精準擋掉。
         if (userQueryTerms != null && !userQueryTerms.isEmpty() && matchedDistinctTerms == 0) {
-            if (coreHorrorScore >= 4.8 && hasSolidFilmContext) {
+            if (coreHorrorScore >= 4.8 && hasSolidFilmContext && hasSharedCoreCharacter(safeTitle, safeBody, userQueryTerms)) {
                 double semanticMatchScore = filmScore + coreHorrorScore + negativeScore + domainAdjustment + intentAdjustment + 18.0;
                 this.score = Math.max(0.0, Math.round(semanticMatchScore * 10.0) / 10.0);
                 return this.score;
@@ -342,6 +347,42 @@ public class WebPage {
         if (term == null) return false;
         String t = term.trim().toLowerCase();
         return t.length() >= 2 && !QUERY_STOPWORDS.contains(t);
+    }
+
+    /**
+     * 檢查網頁標題或前 80 字核心導言是否與查詢詞共享至少 1 個非停用實詞中文字根（例如「髮廊」的「髮」命中「理髮店 / 美髮屍」）
+     */
+    private boolean hasSharedCoreCharacter(String safeTitle, String safeBody, List<String> userQueryTerms) {
+        String searchZone = safeTitle + " " + (safeBody.length() > 80 ? safeBody.substring(0, 80) : safeBody);
+        String stopChars = "電影恐怖驚悚鬼片推薦線上看解析劇情結局介紹哪裡串流類型歷史發展";
+        for (String term : userQueryTerms) {
+            if (term == null) continue;
+            for (int i = 0; i < term.length(); i++) {
+                char ch = term.charAt(i);
+                if (ch >= '\u4E00' && ch <= '\u9FFF' && stopChars.indexOf(ch) == -1) {
+                    if (searchZone.indexOf(ch) != -1) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 過濾泛論型的「恐怖電影 - 維基百科 / 恐怖片類型解析 / 綜合片單」總覽條目，
+     * 避免使用者查詢特定主題（如「髮廊」）時被大雜燴百科靠著高頻「恐怖電影」字眼霸榜
+     */
+    private boolean isGenericHorrorGenreOverview(String safeTitle, List<String> userQueryTerms) {
+        if (safeTitle == null || userQueryTerms == null || userQueryTerms.isEmpty()) return false;
+        String lowerTitle = safeTitle.toLowerCase().trim();
+        boolean userAskedGeneric = userQueryTerms.stream()
+            .anyMatch(t -> t.equals("恐怖電影") || t.equals("恐怖片") || t.equals("推薦") || t.equals("片單")
+                || t.equalsIgnoreCase("horror movie") || t.equalsIgnoreCase("horror film"));
+        if (userAskedGeneric) return false;
+
+        return lowerTitle.matches("^(恐怖電影|恐怖片|驚悚電影|horror film|horror movie)\\s*[-–—|｜:：].*")
+            || lowerTitle.matches(".*(恐怖電影|恐怖片|驚悚片)(類型|發展史|演進|歷史|百科|定義|分類).*");
     }
 
     public String getUrl() { return url; }
