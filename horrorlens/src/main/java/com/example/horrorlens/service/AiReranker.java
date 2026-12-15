@@ -41,8 +41,14 @@ public class AiReranker {
     @Value("${anthropic.apiKey:}")
     private String apiKey;
 
-    @Value("${anthropic.model:claude-3-5-haiku-latest}")
+    @Value("${anthropic.model:claude-3-5-haiku-20241022}")
     private String model;
+
+    private static final List<String> FALLBACK_MODELS = List.of(
+        "claude-3-5-haiku-20241022",
+        "claude-3-5-sonnet-20241022",
+        "claude-3-haiku-20240307"
+    );
 
     private volatile AnthropicClient client;
     private volatile String lastStatusMessage = "尚未執行 AI 評審";
@@ -96,23 +102,45 @@ public class AiReranker {
         List<WebTree> rest = new ArrayList<>(ranked.subList(candidates.size(), ranked.size()));
 
         long startMs = System.currentTimeMillis();
-        CachedAiAnalysis analysis;
-        try {
-            analysis = judge(c, query.trim(), candidates);
-        } catch (Exception e) {
-            String errMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+        CachedAiAnalysis analysis = null;
+        String activeModelUsed = model;
+        Exception lastEx = null;
+
+        List<String> modelsToTry = new ArrayList<>();
+        if (model != null && !model.isBlank()) modelsToTry.add(model.trim());
+        for (String fb : FALLBACK_MODELS) {
+            if (!modelsToTry.contains(fb)) modelsToTry.add(fb);
+        }
+
+        for (String candidateModel : modelsToTry) {
+            try {
+                analysis = judge(c, candidateModel, query.trim(), candidates);
+                activeModelUsed = candidateModel;
+                if (analysis != null && !analysis.judgementsByUrl().isEmpty()) {
+                    break;
+                }
+            } catch (Exception e) {
+                lastEx = e;
+                String msg = e.getMessage() != null ? e.getMessage() : "";
+                // 若為 404 模型不存在，自動換下一個備援模型重試；其他錯誤（如 401 金鑰無效）則直接中斷
+                if (!msg.contains("404") && !msg.contains("not_found_error")) {
+                    break;
+                }
+            }
+        }
+
+        if (analysis == null || analysis.judgementsByUrl().isEmpty()) {
+            String errMsg = (lastEx != null && lastEx.getMessage() != null)
+                ? lastEx.getMessage()
+                : "AI 未回傳有效評分結果";
             if (errMsg.length() > 80) errMsg = errMsg.substring(0, 80) + "...";
             this.lastStatusMessage = "AI 呼叫失敗 (" + errMsg + ")";
-            System.err.println("[AiReranker] AI 評分失敗，改用規則排序：" + e.getMessage());
-            return ranked;
-        }
-        if (analysis == null || analysis.judgementsByUrl().isEmpty()) {
-            this.lastStatusMessage = "AI 未回傳有效評分結果";
+            System.err.println("[AiReranker] AI 評分失敗，改用規則排序：" + errMsg);
             return ranked;
         }
 
         long elapsedMs = System.currentTimeMillis() - startMs;
-        this.lastStatusMessage = "Claude AI 評審運作中 (" + model + " · " + elapsedMs + "ms)";
+        this.lastStatusMessage = "Claude AI 評審運作中 (" + activeModelUsed + " · " + elapsedMs + "ms)";
 
         double maxRule = candidates.stream().mapToDouble(WebTree::getRuleScore).max().orElse(1.0);
         if (maxRule <= 0) maxRule = 1.0;
@@ -143,8 +171,8 @@ public class AiReranker {
         return result;
     }
 
-    private CachedAiAnalysis judge(AnthropicClient c, String query, List<WebTree> candidates) {
-        String cacheKey = query + "\n" + candidates.stream()
+    private CachedAiAnalysis judge(AnthropicClient c, String targetModel, String query, List<WebTree> candidates) {
+        String cacheKey = targetModel + "|" + query + "\n" + candidates.stream()
             .map(t -> t.getRoot().getPage().getUrl()).reduce("", (a, b) -> a + "|" + b);
         CachedAiAnalysis cached = cache.get(cacheKey);
         if (cached != null) {
@@ -165,7 +193,7 @@ public class AiReranker {
         prompt.append("\n請產出策展導讀、延伸搜尋詞，並為上面 ").append(candidates.size()).append(" 筆候選逐一評分。");
 
         StructuredMessageCreateParams<RerankResult> params = MessageCreateParams.builder()
-            .model(model)
+            .model(targetModel)
             .maxTokens(4000L)
             .system(SYSTEM_PROMPT)
             .outputConfig(RerankResult.class, BetaOutputConfig.Effort.LOW)
