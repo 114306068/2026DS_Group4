@@ -113,6 +113,15 @@ public class AiReranker {
 
         long elapsedMs = System.currentTimeMillis() - startMs;
         this.lastStatusMessage = "Claude AI 評審運作中 (" + model + " · " + elapsedMs + "ms)";
+
+        double maxRule = candidates.stream().mapToDouble(WebTree::getRuleScore).max().orElse(1.0);
+        if (maxRule <= 0) maxRule = 1.0;
+
+        for (int i = 0; i < candidates.size(); i++) {
+            WebTree tree = candidates.get(i);
+            String url = tree.getRoot().getPage().getUrl();
+            Judgement j = analysis.judgementsByUrl().get(url);
+            double ruleNorm = tree.getRuleScore() / maxRule;
             if (j != null) {
                 int aiScore = Math.max(0, Math.min(10, j.score()));
                 String tagPrefix = (j.subGenre() != null && !j.subGenre().isBlank()) ? "[" + j.subGenre() + "] " : "";
