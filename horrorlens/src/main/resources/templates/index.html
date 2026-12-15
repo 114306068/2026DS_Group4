@@ -524,7 +524,7 @@
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-reel-mono text-stone-400 px-1">
-                <span>共篩選出 <strong class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數排序）</span>
+                <span>共篩選出 <strong id="primaryCountLabel" class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數排序）</span>
                 <span id="filterSummaryHint" class="text-stone-500">顯示全部分類</span>
             </div>
 
@@ -533,12 +533,15 @@
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
                      th:data-title="${tree.root.page.title}"
+                     th:data-score="${tree.score}"
+                     th:data-aiscore="${tree.aiScore != null ? tree.aiScore : -1}"
                      class="reel-card rounded-xl p-5 sm:p-6 relative">
                 <div class="flex flex-wrap items-start justify-between gap-3 mb-2.5">
                     <div class="flex flex-wrap items-center gap-2 font-reel-mono text-xs text-stone-500">
                         <span class="px-2 py-0.5 rounded bg-red-950/60 text-red-400 border border-red-900/50 font-bold"
                               th:text="'FILM #' + ${#numbers.formatInteger(iterStat.count, 2)}">FILM #01</span>
                         <span class="category-badge-slot"></span>
+                        <span class="pending-badge-slot hidden px-2 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/50 text-[11px]">待定候補</span>
                         <span class="truncate max-w-[200px] sm:max-w-sm text-stone-400" th:text="${tree.root.page.url}">https://example.com</span>
                     </div>
 
@@ -613,6 +616,23 @@
                     </div>
                 </div>
             </article>
+
+            <!-- 待定候補折疊切換列（當有低相關度結果時由 JS 自動顯示） -->
+            <div id="lowRelevanceDrawer" class="hidden pt-4">
+                <div class="relative flex items-center justify-center my-2">
+                    <div class="border-t border-stone-800/90 w-full"></div>
+                    <button type="button"
+                            id="toggleLowRelevanceBtn"
+                            onclick="CategoryFilterModule.toggleLowRelevance()"
+                            class="relative z-10 shrink-0 mx-4 px-4 py-2 rounded-full bg-stone-900/95 hover:bg-stone-800 text-stone-400 hover:text-amber-300 border border-stone-700/80 hover:border-amber-700/60 text-xs font-reel-mono inline-flex items-center gap-2 transition-all cursor-pointer shadow-lg">
+                        <i class="fa-solid fa-box-archive text-amber-500/80"></i>
+                        <span id="lowRelevanceBtnText">查看相關度相對較低的待定檔案 (0 卷)</span>
+                        <i id="lowRelevanceChevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
+                    </button>
+                    <div class="border-t border-stone-800/90 w-full"></div>
+                </div>
+                <div id="lowRelevanceContainer" class="hidden space-y-5 mt-5 opacity-80"></div>
+            </div>
         </section>
 
         <section th:if="${(trees == null || trees.isEmpty()) && results != null && !results.isEmpty()}" class="space-y-4">
@@ -1144,6 +1164,32 @@
             }
 
             let cards = [];
+            let lowRelevanceCards = [];
+            let lowRelevanceExpanded = false;
+
+            function isLowRelevanceCard(card) {
+                const ruleScore = parseFloat(card.dataset.score || '0');
+                const aiScore = parseInt(card.dataset.aiscore || '-1', 10);
+                if (aiScore >= 0 && aiScore <= 3) return true;
+                if (ruleScore <= 32.0 && aiScore < 6) return true;
+                return false;
+            }
+
+            function toggleLowRelevance() {
+                lowRelevanceExpanded = !lowRelevanceExpanded;
+                const container = document.getElementById('lowRelevanceContainer');
+                const btnText = document.getElementById('lowRelevanceBtnText');
+                const chevron = document.getElementById('lowRelevanceChevron');
+                if (!container || !btnText) return;
+
+                container.classList.toggle('hidden', !lowRelevanceExpanded);
+                if (chevron) {
+                    chevron.style.transform = lowRelevanceExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
+                }
+                btnText.textContent = lowRelevanceExpanded
+                    ? `收合相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`
+                    : `查看相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
+            }
 
             function applyFilter(catKey) {
                 let visibleCount = 0;
@@ -1168,15 +1214,49 @@
 
             function init() {
                 const bar = document.getElementById('categoryFilterBar');
-                cards = Array.from(document.querySelectorAll('article.reel-card[data-url]'));
-                if (!bar || cards.length === 0) return;
+                const allCards = Array.from(document.querySelectorAll('article.reel-card[data-url]'));
+                if (!bar || allCards.length === 0) return;
+
+                const highCards = [];
+                const pendingCards = [];
+                allCards.forEach(c => {
+                    if (isLowRelevanceCard(c)) pendingCards.push(c);
+                    else highCards.push(c);
+                });
+
+                // 若至少有 1 卷高關聯結果，才把低關聯結果收進底部待定區；若全數皆低則直接展示避免空白
+                if (highCards.length > 0 && pendingCards.length > 0) {
+                    cards = highCards;
+                    lowRelevanceCards = pendingCards;
+                    const drawer = document.getElementById('lowRelevanceDrawer');
+                    const container = document.getElementById('lowRelevanceContainer');
+                    const btnText = document.getElementById('lowRelevanceBtnText');
+                    const primaryLabel = document.getElementById('primaryCountLabel');
+
+                    if (drawer && container && btnText) {
+                        lowRelevanceCards.forEach(c => {
+                            const badge = c.querySelector('.pending-badge-slot');
+                            if (badge) badge.classList.remove('hidden');
+                            container.appendChild(c);
+                        });
+                        btnText.textContent = `查看相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
+                        drawer.classList.remove('hidden');
+                    }
+                    if (primaryLabel) {
+                        primaryLabel.textContent = String(cards.length);
+                    }
+                } else {
+                    cards = allCards;
+                }
 
                 const counts = { all: cards.length, streaming: 0, social: 0, review: 0, wiki: 0, list: 0, other: 0 };
 
-                cards.forEach(card => {
+                allCards.forEach(card => {
                     const cat = classify(card.dataset.url, card.dataset.title);
                     card.dataset.category = cat;
-                    counts[cat]++;
+                    if (!lowRelevanceCards.includes(card)) {
+                        counts[cat]++;
+                    }
 
                     const slot = card.querySelector('.category-badge-slot');
                     const meta = CATEGORIES[cat];
@@ -1211,7 +1291,7 @@
                     }).join('');
             }
 
-            return { init, applyFilter };
+            return { init, applyFilter, toggleLowRelevance };
         })();
 
         const PosterCarouselModule = (() => {
