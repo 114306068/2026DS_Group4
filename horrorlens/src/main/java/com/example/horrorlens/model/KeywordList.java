@@ -90,7 +90,7 @@ public class KeywordList {
             "鬼影實錄", "paranormal activity", "鬼店", "the shining",
             "咒怨", "ju-on", "伽椰子", "七夜怪談", "ringu", "貞子",
             "粽邪", "返校", "detention", "紅衣小女孩", "女鬼橋",
-            "牠", "it", "我們", "us", "們", "men", "不！", "nope",
+            "牠", "it", "我們", "us", "men", "不！", "nope",
             "屍速列車", "train to busan", "破墓", "exhuma", "파묘", "哭聲", "곡성", "the wailing",
             "鬼影", "shutter", "鬼聲泣", "ธี่หยด", "death whisperer",
             "pengabdi setan", "鬼搖靈", "el orfanato", "靈異孤兒院",

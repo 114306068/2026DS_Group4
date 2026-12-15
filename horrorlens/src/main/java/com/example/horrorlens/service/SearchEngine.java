@@ -109,8 +109,8 @@ public class SearchEngine {
                 () -> tavilyQuery.query(detected.expandedQuery(), 6, customApiKey), crawlerPool
             );
 
-            for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
-            for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
+            for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else if (detected.horrorShortQuery() != null && !detected.horrorShortQuery().isEmpty()) {
             // 中文輸入並行發出「恐怖電影 關鍵詞」與「關鍵詞 恐怖片」雙路互補召回（如「恐怖電影 髮廊」+「髮廊 恐怖片」）
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
@@ -120,11 +120,11 @@ public class SearchEngine {
                 () -> tavilyQuery.query(detected.horrorShortQuery(), 10, customApiKey), crawlerPool
             );
 
-            for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
-            for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
+            for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else {
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
-            for (WebPage p : primaryPages) mergedPages.putIfAbsent(p.getUrl(), p);
+            for (WebPage p : primaryPages) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         }
 
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
@@ -135,7 +135,7 @@ public class SearchEngine {
             List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 15, customApiKey);
             List<WebPage> newlyAddedPages = new ArrayList<>();
             for (WebPage p : fallbackPages) {
-                if (mergedPages.putIfAbsent(p.getUrl(), p) == null) {
+                if (mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p) == null) {
                     newlyAddedPages.add(p);
                 }
             }
@@ -304,6 +304,19 @@ public class SearchEngine {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /**
+     * 正規化網址去除重複頁面（合併 /amp、/zh-tw/、/zh-hant/ 與尾部斜線等同一篇文章的多重網址）
+     */
+    private String canonicalUrlKey(String url) {
+        if (url == null) return "";
+        String norm = url.trim().toLowerCase()
+            .replaceFirst("^https?://(www\\.)?", "")
+            .replaceFirst("/(zh-tw|zh-hant|zh-hans|zh-hk|zh-cn)/", "/")
+            .replaceFirst("/amp/?$", "")
+            .replaceFirst("/+$", "");
+        return norm;
     }
 
     private WebTree buildFallbackTree(WebPage page, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {

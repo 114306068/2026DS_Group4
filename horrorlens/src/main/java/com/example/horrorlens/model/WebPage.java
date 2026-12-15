@@ -167,7 +167,7 @@ public class WebPage {
         double topicRelevanceScore = 0.0;
         if (matchedDistinctTerms > 0) {
             topicRelevanceScore = queryScore * 1.65;
-        } else if (userQueryTerms != null && !userQueryTerms.isEmpty()) {
+        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 4.5) {
             int sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
             if (sharedRootHits > 0) {
                 topicRelevanceScore = 34.0 + Math.min(sharedRootHits, 3) * 6.0;
