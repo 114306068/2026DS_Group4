@@ -22,12 +22,6 @@ import java.util.List;
 import java.util.Map;
 
 /**
-<<<<<<< HEAD
-- AI 語意重排與離題降級模組 (AiReranker)：
-- 1. 評審池擴大至 25 筆（maxTokens = 3200），確保所有 Tavily 召回結果皆能進入 AI 語意評估；
-- 2. 明確要求「查詢主題未命中」或「無意義亂碼輸入」一律給予 0~3 分，避免通用恐怖片單拿高分；
-- 3. 最終清單嚴格依據融合後的恐怖指數 (WebTree::getScore) 由高到低排序，確保顯示分數與排名完全一致。
-=======
  * AI 語意重排與離題降級模組 (AiReranker)：
  * 1. 評審池擴大至 25 筆（maxTokens = 3200），確保所有 Tavily 召回結果皆能進入 AI 語意評估；
  * 2. 明確要求「查詢主題未命中」或「無意義亂碼輸入」一律給予 0~3 分，避免通用恐怖片單拿高分；
@@ -58,24 +52,11 @@ import java.util.Map;
  *   <li>{@code anthropic.apiKey}：API Key，沒填就讀環境變數 ANTHROPIC_API_KEY；</li>
  *   <li>{@code anthropic.model}：模型名稱，預設 claude-haiku-4-5-20251001。</li>
  * </ul>
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
  */
 // @Service 標記這是一個商業邏輯服務元件，交由 Spring Boot 管理生命週期
 @Service
 public class AiReranker {
 
-<<<<<<< HEAD
-    // 最多送給 Claude AI 評估的前 N 筆候選網頁數量（兼顧 Token 成本與涵蓋率）
-    private static final int MAX_CANDIDATES = 25;
-    // 每筆網頁摘要最多截取 220 個字元送給 AI 看，避免 Prompt 過長拖慢回應速度
-    private static final int MAX_SNIPPET_CHARS = 220;
-    // AI 評分快取最多保留 128 組查詢結果，超過會自動淘汰最久沒用到的紀錄
-    private static final int CACHE_MAX_ENTRIES = 128;
-    // 呼叫 Claude API 的最長等待時間（25 秒），超時就放棄並退回純規則排序
-    private static final Duration API_TIMEOUT = Duration.ofSeconds(25);
-
-    // @Value 會從 application.properties 設定檔讀取參數，冒號後面是找不到設定時的預設值
-=======
     /** 最多送幾筆給 AI 評分；超過的部分保持規則分數，接在後面 */
     private static final int MAX_CANDIDATES = 25;
     /** 每筆摘要最多送幾個字，控制提示詞長度與費用 */
@@ -86,7 +67,6 @@ public class AiReranker {
     private static final Duration API_TIMEOUT = Duration.ofSeconds(18);
 
     /** 是否啟用 AI（設定檔 anthropic.enabled，預設 true） */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     @Value("${anthropic.enabled:true}")
     private boolean anthropicEnabled;
 
@@ -98,18 +78,12 @@ public class AiReranker {
     @Value("${anthropic.model:claude-haiku-4-5-20251001}")
     private String modelName;
 
-<<<<<<< HEAD
-    // Jackson 的 JSON 解析器，用來把 Claude 回傳的 JSON 文字轉成 Java 物件
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    // volatile 確保多執行緒（多個使用者同時搜尋）讀取時，能立刻看到最新的連線客戶端與狀態
-=======
     /** 解析 Claude 回傳 JSON 用 */
     private final ObjectMapper objectMapper = new ObjectMapper();
     /**
      * Anthropic API 用戶端，啟動時建立一次。
      * <p>volatile：多條執行緒會同時讀取這些欄位，volatile 確保每條執行緒都看到最新的值。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private volatile AnthropicClient client;
     /** AI 是否可用（有設定 Key 且用戶端建立成功）；之後呼叫失敗不會把它改回 false */
     private volatile boolean aiActive = false;
@@ -119,13 +93,6 @@ public class AiReranker {
      */
     private volatile String lastStatusMessage = "AI 語意重排尚未初始化";
 
-<<<<<<< HEAD
-    // Java 16+ 的 record 語法：簡潔定義「不可變資料載體」，自動產生建構子與取值方法
-    // 存放單一網頁的 AI 評分（0~10）與一句話點評理由
-    private record Judgement(int score, String reason) {}
-
-    // 存放整次 AI 分析的完整快取結果（包含依網址對照、依索引對照、策展導讀、延伸關鍵字）
-=======
     /**
      * AI 對單一網頁的評分。
      *
@@ -142,7 +109,6 @@ public class AiReranker {
      * @param curatorSummary       午夜策展人導讀
      * @param suggestedRefinements 延伸搜尋詞
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private record CachedAiAnalysis(
         Map<String, Judgement> urlJudgements,
         Map<Integer, Judgement> indexJudgements,
@@ -150,18 +116,11 @@ public class AiReranker {
         List<String> suggestedRefinements
     ) {}
 
-<<<<<<< HEAD
-    // 實作「LRU（最近最少使用）快取」：
-    // 1. LinkedHashMap 第三個參數設為 true，代表「每次被讀取 (get) 就會排到最新位置」
-    // 2. 覆寫 removeEldestEntry：當快取數量超過 128 筆時，自動把最久沒被查過的舊資料踢掉
-    // 3. 用 Collections.synchronizedMap 包起來確保多執行緒安全
-=======
     /**
      * AI 結果快取（LRU，最多 {@value #CACHE_MAX_ENTRIES} 筆）。
      * <p>key 是「查詢 + 所有候選網址」：查詢一樣、候選網頁也一樣，才重用上次的 AI 結果，
      * 省下重複呼叫的時間與費用。寫法同 SearchEngine 的 searchCache。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private final Map<String, CachedAiAnalysis> aiCache = Collections.synchronizedMap(
         new LinkedHashMap<>(64, 0.75f, true) {
             @Override
@@ -171,16 +130,12 @@ public class AiReranker {
         }
     );
 
-<<<<<<< HEAD
-    // @PostConstruct 會在 Spring 把上面的 @Value 參數都注入完成後，自動執行一次初始化
-=======
     /**
      * 啟動時初始化（{@code @PostConstruct}：Spring 建立元件後自動呼叫）。
      *
      * <p>依序檢查：是否啟用 → 是否有 Key（設定檔優先，其次環境變數）→ 建立 API 用戶端。
      * 任一步不符合，就把 aiActive 設為 false 並寫入原因，之後 rerank 會直接回傳規則排序。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     @PostConstruct
     public void init() {
         // 優先採用設定檔裡的 apiKey；若沒填，則去抓作業系統的環境變數 ANTHROPIC_API_KEY
@@ -224,11 +179,6 @@ public class AiReranker {
         return lastStatusMessage;
     }
 
-<<<<<<< HEAD
-    // =========================================================================
-    // 核心方法：接收規則算好分的搜尋結果清單，交給 Claude 重新評估語意並洗牌排序
-    // =========================================================================
-=======
     /**
      * 用 AI 評分並重新排序（步驟見類別說明）。
      *
@@ -236,7 +186,6 @@ public class AiReranker {
      * @param trees 規則排序後的結果
      * @return 重新排序後的新清單；AI 不可用或失敗時回傳原本的 trees
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public List<WebTree> rerank(String query, List<WebTree> trees) {
         if (trees == null || trees.isEmpty()) {
             return List.of();
@@ -246,11 +195,7 @@ public class AiReranker {
             return trees;
         }
 
-<<<<<<< HEAD
-        // 1. 取出前 25 筆候選網頁作為 AI 評審池
-=======
         // 取前 25 筆送審；先查快取，沒有才呼叫 Claude
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         int headCount = Math.min(MAX_CANDIDATES, trees.size());
         List<WebTree> head = new ArrayList<>(trees.subList(0, headCount));
 
@@ -265,11 +210,7 @@ public class AiReranker {
             return trees;
         }
 
-<<<<<<< HEAD
-        // 3. 找出這批結果中的「最高規則分數」，用來做正規化（把規則分數壓縮到 0.0 ~ 1.0 之間）
-=======
         // 混合分數要把規則分數縮放到 0–1，所以先找出最高的規則分數當分母（避免除以 0）
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         double maxRuleScore = head.stream()
             .mapToDouble(WebTree::getRuleScore)
             .max()
@@ -284,11 +225,7 @@ public class AiReranker {
             String url = tree.getRoot().getPage().getUrl();
             double normRule = tree.getRuleScore() / maxRuleScore; // 正規化後的規則分（0~1）
 
-<<<<<<< HEAD
-            // 優先用網址精準比對 AI 的評語；若 AI 微調了網址字串，則改用編號索引 (index) 當備案
-=======
             // 先用網址找評分；AI 回傳的網址對不上時，改用候選編號找
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
             Judgement j = analysis.urlJudgements().get(url);
             if (j == null) {
                 j = analysis.indexJudgements().get(i);
@@ -322,11 +259,7 @@ public class AiReranker {
             }
         }
 
-<<<<<<< HEAD
-        // 5. 把重排後的前 25 筆與第 26 筆之後的剩餘網頁重新合併
-=======
         // 前 25 筆（已調整分數）+ 其餘沒送審的（保持規則分數）合併
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         List<WebTree> merged = new ArrayList<>(trees.size());
         merged.addAll(head);
         if (trees.size() > headCount) {
@@ -348,9 +281,6 @@ public class AiReranker {
         return merged;
     }
 
-<<<<<<< HEAD
-    // 將策展導讀與延伸關鍵字設定在排序後的第一名（Top 1）物件上
-=======
     /**
      * 把 AI 導讀與延伸搜尋詞掛到清單第一名上（前端只在第一張卡片上方顯示）。
      * <p>SearchEngine 在最後過濾、截斷結果後也會再呼叫一次，確保最終的第一名一定帶有導讀。
@@ -359,7 +289,6 @@ public class AiReranker {
      * @param curatorSummary       導讀；null 或空字串時不設定
      * @param suggestedRefinements 延伸搜尋詞；null 或空清單時不設定
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public static void attachCuratorMetaToTop(
         List<WebTree> results, String curatorSummary, List<String> suggestedRefinements
     ) {
@@ -373,11 +302,6 @@ public class AiReranker {
         }
     }
 
-<<<<<<< HEAD
-    // =========================================================================
-    // 組裝 Prompt 並呼叫 Claude API 進行批次語意評分
-    // =========================================================================
-=======
     /**
      * 組提示詞並呼叫 Claude。
      *
@@ -394,7 +318,6 @@ public class AiReranker {
      * @param cacheKey   快取 key
      * @return 解析後的結果；失敗時回傳 null
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private CachedAiAnalysis callClaude(String query, List<WebTree> candidates, String cacheKey) {
         try {
             // 組合給 Claude 的評分準則與輸出 JSON 格式規範
@@ -427,11 +350,7 @@ public class AiReranker {
                     .append("</candidate>\n");
             }
 
-<<<<<<< HEAD
-            // 發送 API 請求，並把回傳的多個文字區塊串接成完整字串
-=======
             // 呼叫 API，把回應中所有文字區塊接起來再解析
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
             Message response = createMessageWithModelFallback(promptBuilder.toString());
             StringBuilder rawText = new StringBuilder();
             response.content().forEach(block -> block.text().ifPresent(tb -> rawText.append(tb.text())));
@@ -450,10 +369,6 @@ public class AiReranker {
         }
     }
 
-<<<<<<< HEAD
-    // 具備「模型自動降級備援」的 API 呼叫器：
-    // 若設定的新版模型名稱失效或回傳 404，自動改用穩定的 claude-3-5-haiku 重試一次
-=======
     /**
      * 呼叫 Claude Messages API，主模型找不到時改用備援模型。
      *
@@ -465,7 +380,6 @@ public class AiReranker {
      * @param userPrompt 提示詞
      * @return Claude 的回應
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private Message createMessageWithModelFallback(String userPrompt) {
         try {
             MessageCreateParams params = MessageCreateParams.builder()
@@ -494,16 +408,12 @@ public class AiReranker {
         }
     }
 
-<<<<<<< HEAD
-    // 將冗長的例外錯誤訊息精簡成 75 字以內的單行摘要，方便在前端狀態列顯示
-=======
     /**
      * 把例外訊息整理成一行、最多 75 字，顯示在 AI 狀態標籤上方便除錯。
      *
      * @param e 例外
      * @return 簡短錯誤原因；沒有訊息時回傳例外類別名稱
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String extractShortErrorReason(Exception e) {
         String raw = e.getMessage();
         if (raw == null || raw.isBlank()) {
@@ -513,10 +423,6 @@ public class AiReranker {
         return clean.length() > 75 ? clean.substring(0, 75) + "..." : clean;
     }
 
-<<<<<<< HEAD
-    // 解析 Claude 回傳的 JSON 文字：
-    // 即使 AI 在前後多加了 ```json 或問候語，也能透過尋找最外層的 { 與 } 精準抓出 JSON 主體
-=======
     /**
      * 解析 Claude 回傳的 JSON。
      *
@@ -526,7 +432,6 @@ public class AiReranker {
      * @param raw Claude 回應的原始文字
      * @return 解析結果；格式錯誤時回傳 null
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private CachedAiAnalysis parseResponseJson(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {
@@ -570,9 +475,6 @@ public class AiReranker {
         }
     }
 
-<<<<<<< HEAD
-    // 產生快取鑰匙：把「小寫查詢詞」與「所有候選網址」串在一起，確保相同搜尋條件與結果能命中快取
-=======
     /**
      * AI 快取的 key：「小寫查詢|網址1;網址2;…」。候選網頁或順序不同就是不同的 key。
      *
@@ -580,7 +482,6 @@ public class AiReranker {
      * @param candidates 候選
      * @return 快取 key
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String buildCacheKey(String query, List<WebTree> candidates) {
         StringBuilder sb = new StringBuilder(query.trim().toLowerCase()).append("|");
         for (WebTree t : candidates) {
@@ -589,16 +490,12 @@ public class AiReranker {
         return sb.toString();
     }
 
-<<<<<<< HEAD
-    // XML 特殊字元跳脫：避免網頁標題含有 < 或 > 符號時破壞我們組裝的 <candidate> 標籤結構
-=======
     /**
      * 跳脫 &amp;、&lt;、&gt;，讓網頁內容放進 XML 標籤時不會被當成標籤。
      *
      * @param text 原始文字
      * @return 跳脫後的文字；null 時回傳空字串
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String escapeXml(String text) {
         if (text == null) return "";
         return text.replace("&", "&amp;")

@@ -40,22 +40,6 @@ import java.util.Map;
 @Service
 public class TavilyQuery {
 
-<<<<<<< HEAD
-    // Tavily AI 搜尋引擎的官方 REST API 網址
-    private static final String TAVILY_SEARCH_ENDPOINT = "https://api.tavily.com/search";
-
-    // 從 application.properties 讀取預設金鑰：
-    // 支援兩種常見寫法（先找 tavily.api.key，找不到再找 tavily.apiKey），若都沒設定則預設為空字串 ""
-    @Value("${tavily.api.key:${tavily.apiKey:}}")
-    private String configuredApiKey;
-
-    // Spring 內建的 HTTP 請求工具，用來對外發送 POST 請求給 Tavily 伺服器
-    private final RestTemplate restTemplate = new RestTemplate();
-    // Jackson JSON 解析工具，用來把 Tavily 回傳的 JSON 字串拆解成可讀取的節點樹
-    private final ObjectMapper objectMapper = new ObjectMapper();
-
-    // 方法多載（Overload）：當呼叫端沒有傳入自訂金鑰時，預設傳 null 使用系統設定的金鑰
-=======
     /** Tavily 搜尋 API 網址 */
     private static final String TAVILY_SEARCH_ENDPOINT = "https://api.tavily.com/search";
 
@@ -78,16 +62,10 @@ public class TavilyQuery {
      * @param maxResults  最多幾筆
      * @return 搜尋結果
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public List<WebPage> query(String searchQuery, int maxResults) {
         return query(searchQuery, maxResults, null);
     }
 
-<<<<<<< HEAD
-    // =========================================================================
-    // 核心檢索方法：向 Tavily API 發送搜尋請求，並將回傳結果轉換成 WebPage 物件清單
-    // =========================================================================
-=======
     /**
      * 呼叫 Tavily 搜尋。
      *
@@ -99,7 +77,6 @@ public class TavilyQuery {
      * @param customApiKey 使用者提供的 Key；null 或空字串時用預設 Key
      * @return 搜尋結果；沒有 Key、查詢為空或發生任何錯誤時回傳空清單
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public List<WebPage> query(String searchQuery, int maxResults, String customApiKey) {
         // 防呆檢查 1：若搜尋字串為空，直接回傳空清單，不浪費網路請求
         if (searchQuery == null || searchQuery.trim().isEmpty()) {
@@ -170,22 +147,12 @@ public class TavilyQuery {
         }
     }
 
-<<<<<<< HEAD
-
-    // =========================================================================
-    // API 金鑰三層解析器（Fallback Chain）：
-    // 1. 最優先：使用者在前端網頁輸入框自訂的 apiKey
-    // 2. 其次：Spring 設定檔 (application.properties) 裡寫的預設金鑰
-    // 3. 最後：作業系統環境變數 TAVILY_API_KEY
-    // =========================================================================
-=======
     /**
      * 決定要用哪一把 API Key（順序見類別說明）。
      *
      * @param customApiKey 使用者提供的 Key
      * @return 要使用的 Key；都沒有時回傳空字串
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String resolveApiKey(String customApiKey) {
         if (customApiKey != null && !customApiKey.trim().isEmpty()) {
             return customApiKey.trim();

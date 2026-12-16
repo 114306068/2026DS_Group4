@@ -55,37 +55,36 @@ public class Ranker {
             return ranked;
         }
 
-<<<<<<< HEAD
+
         // 建立「最大堆積 (Max-Heap)」：
         // 1. Comparator.comparingDouble(WebTree::getScore) 指定依照每棵樹的總分（double）來比較大小
         // 2. 因為 Java 的 PriorityQueue 預設是「最小堆積」（分數最低的排最前面），所以必須加上 .reversed() 反轉成「分數最高的排最前面」
-=======
+
         // 比較器：依樹的總分「反向」排列，讓 PriorityQueue（預設最小堆積）變成最大堆積，poll 時先拿到最高分
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         PriorityQueue<WebTree> maxHeap = new PriorityQueue<>(
             Comparator.comparingDouble(WebTree::getScore).reversed()
         );
 
-<<<<<<< HEAD
+
         // 第一階段【過濾 + 入隊】：
         // 逐一檢查每棵樹，只把「有效且總分大於 0」的樹放進堆積中（offer）；
         // 藉此順便淘汰掉前面被 WebPage 判 0 分的盜版網站、垃圾廣告或完全無關的網頁
-=======
+
         // 分數 <= 0 的樹不放進去，等於順便過濾掉被淘汰的網頁
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         for (WebTree tree : trees) {
             if (tree != null && tree.getScore() > 0) {
                 maxHeap.offer(tree);
             }
         }
 
-<<<<<<< HEAD
+
         // 第二階段【依序出隊】：
         // 每次呼叫 poll() 都會從堆積頂端拿出目前分數最高的那棵樹並移除，
         // 重複執行直到堆積清空，就能得到一份嚴格「由高到低」排好序的清單
-=======
         // 依序取出目前最高分的樹，得到由高到低的清單
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         while (!maxHeap.isEmpty()) {
             ranked.add(maxHeap.poll());
         }

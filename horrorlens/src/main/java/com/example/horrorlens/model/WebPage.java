@@ -7,7 +7,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
-<<<<<<< HEAD
+
 - 網頁節點資料與計分模型 (WebPage)：
 - 1. 核心恐怖詞標題權重 5 倍，單一關鍵詞（標題＋內文合計）最高只計算 6 次，超過 20 次整詞歸零；
 - 2. 融合 Tavily 原生語意相關度分數 (tavilyScore)，確保使用外文片名的相關報導（如《The Golden Fork》）不會被純字面計分埋沒；
@@ -26,8 +26,13 @@ public class WebPage {
     // 判斷字串是否包含中日韓統一表意文字（漢字）
     private static final Pattern HAS_CJK = Pattern.compile("[\\u4E00-\\u9FFF]");
     // 偵測「純泛用片單標題」（例如標題只有「恐怖片推薦」或「Horror movies」，缺乏具體片名）
-=======
- * 網頁節點資料與計分模型 (WebPage)：
+    private static final Pattern GENERIC_GENRE_OVERVIEW_TITLE = Pattern.compile(
+        "^(恐怖電影|恐怖片|鬼片|驚悚片|靈異電影|恐怖電影列表|恐怖片推薦|恐怖電影推薦|horror\\s*films?|horror\\s*movies?|list\\s+of\\s+horror\\s+films?)$",
+        Pattern.CASE_INSENSITIVE
+    );
+
+
+/* 網頁節點資料與計分模型 (WebPage)：
  * 1. 核心恐怖詞標題權重 5 倍，單一關鍵詞（標題＋內文合計）最高只計算 6 次，超過 20 次整詞歸零；
  * 2. 融合 Tavily 原生語意相關度分數 (tavilyScore)，確保使用外文片名的相關報導（如《The Golden Fork》）不會被純字面計分埋沒；
  * 3. 封頂查詢詞標題命中次數（最多 1 次）並懲罰免洗網頁（內容農場搬運站、標籤聚合頁、SEO 模板灌水標題）。
@@ -49,48 +54,22 @@ public class WebPage {
  *   <li>{@link #computeSubPageScore}：子網頁用，只看標題、網域和關鍵字的簡化版。</li>
  * </ul>
  */
-public class WebPage {
 
-    /**
-     * 英文關鍵字的「整字比對」正規式快取。
-     * <p>英文要用單字邊界比對（避免 "it" 命中 "with"），每個關鍵字的 Pattern 編譯一次後存起來重複使用；
-     * 用 ConcurrentHashMap 是因為多條爬蟲執行緒會同時計分。
-     */
-    private static final Map<String, Pattern> WORD_PATTERNS = new ConcurrentHashMap<>();
-    /** 判斷字串是否含英文字母或數字；含的話 {@link #countKeyword} 改用整字比對 */
-    private static final Pattern HAS_LATIN = Pattern.compile("[A-Za-z0-9]");
-    /** 判斷字串是否含中文字（CJK 基本區 U+4E00–U+9FFF），用於華語親和加成 */
-    private static final Pattern HAS_CJK = Pattern.compile("[\\u4E00-\\u9FFF]");
-    /**
-     * 「類型總覽頁」標題：整個標題（取第一個分隔符號前的部分）就只是「恐怖電影」「恐怖片推薦」
-     * 「List of horror films」這類泛稱。這種頁面（例如維基百科的類型條目）恐怖詞很多，
-     * 但不是使用者要找的某部片，所以會被 {@link #computeGenericOverviewPenalty} 重罰。
-     */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
-    private static final Pattern GENERIC_GENRE_OVERVIEW_TITLE = Pattern.compile(
-        "^(恐怖電影|恐怖片|鬼片|驚悚片|靈異電影|恐怖電影列表|恐怖片推薦|恐怖電影推薦|horror\\s*films?|horror\\s*movies?|list\\s+of\\s+horror\\s+films?)$",
-        Pattern.CASE_INSENSITIVE
-    );
-<<<<<<< HEAD
+
+
     // 偵測網址是否為標籤頁、分類目錄或站內搜尋結果頁（這類頁面通常是大雜燴，不是單篇深度文章）
-=======
+
     /**
      * 「聚合列表頁」網址特徵：路徑含 /tag/、/category/、/search/ 等，或網址參數含 ?q=、?s=、?tag= 等。
      * 這類頁面是一堆文章的清單，不是單篇內容，會在 {@link #computeLowQualityAndSpamPenalty} 扣分。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final Pattern AGGREGATOR_URL_PATTERN = Pattern.compile(
         "(/(tag|tags|category|categories|topic|topics|label|search|archive|archives)/|[?&](q|s|keyword|keywords|tag|search)=)",
         Pattern.CASE_INSENSITIVE
     );
-<<<<<<< HEAD
-    // 英文無意義停用詞（在比對使用者查詢詞時忽略，避免因為出現 "the" 或 "movie" 就誤判高度相關）
-    private static final java.util.Set<String> QUERY_STOPWORDS =
-        java.util.Set.of("the", "and", "for", "with", "from", "movie", "film", "horror");
 
-    // 正版串流平台白名單（命中會大幅加分，讓合法片源優先排在前面）
-=======
-    /** 查詢詞停用字：太泛用、不能代表使用者要找的主題，計算查詢命中時略過 */
+    // 英文無意義停用詞（在比對使用者查詢詞時忽略，避免因為出現 "the" 或 "movie" 就誤判高度相關）
     private static final java.util.Set<String> QUERY_STOPWORDS =
         java.util.Set.of("the", "and", "for", "with", "from", "movie", "film", "horror");
 
@@ -102,35 +81,34 @@ public class WebPage {
      *   <li>頁面文字少時有稀疏內文補償（{@link #computeMediaSparseContentCompensation}）。</li>
      * </ul>
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final List<String> LEGAL_STREAMING_DOMAINS = List.of(
         "netflix.com", "disneyplus.com", "hamivideo.hinet.net", "myvideo.net.tw",
         "video.friday.tw", "catchplay.com", "primevideo.com", "tv.apple.com",
         "max.com", "hbogoasia.tw", "linetv.tw", "ani.gamer.com.tw", "iq.com", "wetv.vip"
     );
 
-<<<<<<< HEAD
+
     // 權威影視資料庫與專業影評網站白名單（如 IMDb、爛番茄、維基百科、開眼電影網等）
-=======
+
     /**
      * 權威影視資料庫與影評網站網域。命中時網域調整 +14，
      * 使用者想看影評、劇情解析時，意圖加分 +75。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private static final List<String> AUTHORITY_MOVIE_DOMAINS = List.of(
         "imdb.com", "rottentomatoes.com", "letterboxd.com", "wikipedia.org",
         "atmovies.com.tw", "movies.yahoo.com.tw", "vocus.cc", "themoviedb.org",
         "namu.wiki", "kinolights.com", "watcha.com", "douban.com"
     );
 
-<<<<<<< HEAD
+
     // 內容農場、自動搬運百科與電商購物網黑名單（命中會大幅扣分，防止洗版）
-=======
+
     /**
      * 內容農場、自動搬運百科、購物網站網域。命中時扣 36 分（{@link #computeLowQualityAndSpamPenalty}）。
      * 這些網站常把熱門片名塞進標題吸流量，但內容是搬運或與電影無關。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final List<String> CONTENT_FARM_DOMAINS = List.of(
         "kknews.cc", "read01.com", "iter01.com", "twgreatdaily.com", "daydaynews.cc",
         "inf.news", "sohu.com", "163.com", "toutiao.com", "sina.com.cn",
@@ -140,53 +118,43 @@ public class WebPage {
         "laoziliao.net", "shopee.tw", "momoshop.com.tw", "pchome.com.tw", "ruten.com.tw"
     );
 
-<<<<<<< HEAD
+
     // 盜版影音網站與非法片源特徵詞（一旦命中，該網頁分數會直接歸零淘汰）
-=======
+
     /**
      * 盜版站訊號：網址或標題出現任一個，網域調整就是 -28，
      * 低於熔斷門檻 -25，{@link #computeScore} 會直接給 0 分剔除。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final List<String> PIRACY_SIGNALS = List.of(
         "gimy", "xiaoya", "xiaoyakankan", "小鴨", "小鴨看看", "劇迷", "楓林網", "imaple",
         "94i", "泥巴影院", "努努影院", "movieffm", "olevod", "duboku", "獨播庫", "人人影視",
         "bd高清", "hd中字", "hd1080p", "720p", "1080p", "线路", "免費線上看", "線上看小鴨", "無刪減版"
     );
 
-<<<<<<< HEAD
+
     // 偵測使用者「想看片／找串流平台」的查詢意圖詞
-=======
+
     /** 「想觀看」意圖詞：查詢裡有這些詞，代表使用者想找能看片的地方 */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final List<String> WATCH_INTENT_SIGNALS = List.of(
         "線上看", "哪裡看", "哪里看", "串流", "正版", "片源", "觀看", "播放",
         "watch", "streaming", "stream", "netflix", "disney", "hami", "myvideo", "friday"
     );
 
-<<<<<<< HEAD
+
     // 偵測使用者「想查資料／看劇情解析或影評」的查詢意圖詞
-=======
+
     /** 「想了解」意圖詞：查詢裡有這些詞，代表使用者想看介紹、影評、劇情解析 */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private static final List<String> INFO_INTENT_SIGNALS = List.of(
         "介紹", "劇情", "解析", "結局", "彩蛋", "影評", "心得", "演員", "百科", "評價",
         "wiki", "review", "explained", "plot", "cast", "ending", "synopsis"
     );
 
-<<<<<<< HEAD
-    // =========================================================================
-    // 網頁實體欄位與建構子
-    // =========================================================================
-    private String url;          // 網頁網址
-    private String title;        // 網頁標題
-    private String snippet;      // 搜尋引擎（Tavily）回傳的精華摘要
-    private String content;      // 爬蟲實際抓下來的網頁全文
-    private double tavilyScore;  // Tavily 搜尋引擎給的原始語意相關度分數（0.0 ~ 1.0）
-    private double score;        // 經過本系統所有規則計算後的最終得分
 
     // 建構子：建立網頁物件並初始化預設值，避免字串出現 null
-=======
+
     /** 網頁網址 */
     private String url;
     /** 網頁標題（先用 Tavily 的，抓到 HTML 後可能換成原始 &lt;title&gt;） */
@@ -207,7 +175,7 @@ public class WebPage {
      * @param title   標題
      * @param snippet 摘要（Tavily 的 content 欄位）
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public WebPage(String url, String title, String snippet) {
         this.url = url;
         this.title = title != null ? title : "";
@@ -217,11 +185,11 @@ public class WebPage {
         this.score = 0.0;
     }
 
-<<<<<<< HEAD
+
     // =========================================================================
     // 關鍵字出現次數計算器（區分英文單字邊界 vs. 中日韓連續文字）
     // =========================================================================
-=======
+
     /**
      * 計算關鍵字在文字中出現幾次（不分大小寫）。
      *
@@ -236,7 +204,7 @@ public class WebPage {
      * @param keyword 關鍵字
      * @return 出現次數；任一參數為 null 或空字串時回傳 0
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public int countKeyword(String text, String keyword) {
         if (text == null || text.isEmpty() || keyword == null || keyword.isEmpty()) {
             return 0;
@@ -269,11 +237,11 @@ public class WebPage {
         return count;
     }
 
-<<<<<<< HEAD
+
     // =========================================================================
     // 核心計分引擎：計算主搜尋結果網頁的綜合得分
     // =========================================================================
-=======
+
     /**
      * 主網頁計分：算出這一頁的分數並存進 {@code score}。
      *
@@ -302,7 +270,7 @@ public class WebPage {
      * @param userQueryTerms 使用者查詢拆出的詞（QueryExpander.extractScoringTerms 產生），可為 null
      * @return 這一頁的分數
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public double computeScore(KeywordList keywordList, List<String> userQueryTerms) {
         String safeTitle = this.title != null ? this.title : "";
         String safeSnippet = this.snippet != null ? this.snippet : "";
@@ -311,15 +279,7 @@ public class WebPage {
             ? (safeSnippet + " " + this.content).trim()
             : safeSnippet;
 
-<<<<<<< HEAD
-        // 初始化各項維度的累加分數
-        double filmScore = 0.0;         // 電影語境總分（標題+內文）
-        double filmTitleScore = 0.0;    // 電影語境標題分
-        double coreHorrorScore = 0.0;   // 第一層核心恐怖分（權重 >= 1.0 的強恐怖詞）
-        double tier2HorrorScore = 0.0;  // 第二層次要驚悚分（權重 < 1.0 的弱延伸詞）
-        double horrorTitleScore = 0.0;  // 恐怖詞標題分
-        double negativeScore = 0.0;     // 負向扣分總計
-=======
+
         // ---- 第 1 步：關鍵字分 ----
         // filmScore：影視詞總分；filmTitleScore：只算標題的影視分（判斷「標題有沒有影視訊號」）
         // coreHorrorScore：權重 >= 1 的恐怖詞分；tier2HorrorScore：權重 < 1 的弱驚悚詞分
@@ -330,7 +290,7 @@ public class WebPage {
         double tier2HorrorScore = 0.0;
         double horrorTitleScore = 0.0;
         double negativeScore = 0.0;
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
 
         // 1. 遍歷整份關鍵字權重表，統計標題與內文命中情況
         for (Keyword kw : keywordList.getKeywords()) {
@@ -356,20 +316,19 @@ public class WebPage {
                 continue;
             }
 
-<<<<<<< HEAD
+
             // 單一關鍵字上限封頂（標題 + 內文最多只採計 6 次），防止長篇文章靠次數取勝
-=======
             // 次數上限：標題命中全部算，內文只補到「標題 + 內文 = 6 次」為止
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
             int effectiveTitleMatches = rawTitleMatches;
             int remainingCap = Math.max(0, 6 - effectiveTitleMatches);
             int effectiveBodyMatches = Math.min(rawBodyMatches, remainingCap);
 
-<<<<<<< HEAD
+
             // 依照關鍵字分類與位置（標題 ×5 倍、內文 ×2 倍）計算得分
-=======
+
             // 標題一次 5 分、內文一次 2 分，再乘上關鍵字權重
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
             switch (kw.getCategory()) {
                 case FILM -> {
                     filmTitleScore += (effectiveTitleMatches * 5.0) * kw.getWeight();
@@ -411,51 +370,47 @@ public class WebPage {
             }
         }
 
-<<<<<<< HEAD
+
         // 3. 檢查網域信譽：若偵測到盜版站（domainAdjustment <= -25），直接判 0 分淘汰出局
-=======
+
         // ---- 第 3 步：網域熔斷 ----
         // 盜版站的網域調整是 -28，低於 -25 就整頁 0 分，不再往下算
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         double domainAdjustment = computeDomainAndSourceAdjustment(safeTitle);
         if (domainAdjustment <= -25.0) {
             this.score = 0.0;
             return 0.0;
         }
 
-<<<<<<< HEAD
+
         // 4. 計算各項情境加分與低質網頁懲罰
-=======
         // ---- 第 4 步：各種加減分 ----
         // intentAdjustment：使用者意圖和網站類型吻合時的加分（+110 / +75）
         // mediaCompensation：串流 / YouTube 頁面文字少時的補償分
         // genericOverviewPenalty：類型總覽頁 -55；spamPenalty：內容農場、標籤頁、SEO 標題的扣分
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
         double genericOverviewPenalty = computeGenericOverviewPenalty(safeTitle, userQueryTerms);
         double spamPenalty = computeLowQualityAndSpamPenalty(safeTitle);
 
-<<<<<<< HEAD
+
         // 判斷該網頁是否具備紮實的「電影語境」
-=======
         // 網域調整 >= 10 代表是正版串流（+22）或權威影視網站（+14）
         // 「影視語境」：權威網域、標題有影視詞、或內文影視分 >= 2，三者之一即可
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         boolean isVerifiedMovieDomain = domainAdjustment >= 10.0;
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 2.0;
 
         // 泛用恐怖／電影背景詞只作為領域入場券，上限壓低至 16.0
         double cappedDomainPurity = Math.min(16.0, filmScore + horrorScore);
 
-<<<<<<< HEAD
+
         // 5. 計算「主題相關度 (topicRelevanceScore)」
-=======
+
         // ---- 主題關聯分 topicRelevanceScore ----
         // 有直接命中查詢詞：查詢命中分 × 1.5
         // 沒直接命中但有恐怖或影視語境：改用「中文單字比對」，查詢詞裡的中文字出現在標題得 2、內文得 1，
         //   有命中就給 26 分起跳，每多一個（最多 3 個）+6
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         double topicRelevanceScore = 0.0;
         int sharedRootHits = 0;
         if (matchedDistinctTerms > 0) {
@@ -479,11 +434,11 @@ public class WebPage {
             ? Math.min(34.0, Math.max(0.0, this.tavilyScore) * 38.0)
             : 0.0;
 
-<<<<<<< HEAD
+
         // 彙整所有正面權威/意圖/語意加分，以及所有負面懲罰扣分
-=======
+
         // 所有「加分」合成權威加分；所有「扣分」合成總懲罰
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
         double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation + tavilySemanticBonus;
         double totalPenalties = negativeScore + genericOverviewPenalty + spamPenalty;
 
@@ -526,19 +481,18 @@ public class WebPage {
             return this.score;
         }
 
-<<<<<<< HEAD
+
         // 完全無關的網頁（既無電影詞也無恐怖詞），直接給 0 分
-=======
+
         // 完全沒有影視或恐怖字眼：0 分（會被 Ranker 過濾掉）
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         this.score = 0.0;
         return 0.0;
     }
 
     /**
-<<<<<<< HEAD
+
 - 懲罰「免洗網頁」：包含內容農場搬運站、標籤/搜尋聚合列表頁、以及 SEO 關鍵字模板拼接標題。
-=======
+
      * 懲罰「免洗網頁」：包含內容農場搬運站、標籤/搜尋聚合列表頁、以及 SEO 關鍵字模板拼接標題。
      *
      * <ul>
@@ -550,7 +504,6 @@ public class WebPage {
      *
      * @param safeTitle 標題（非 null）
      * @return 扣分總和（0 或負數）
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
      */
     private double computeLowQualityAndSpamPenalty(String safeTitle) {
         String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
@@ -579,9 +532,9 @@ public class WebPage {
         return penalty;
     }
 
-<<<<<<< HEAD
+
     // 懲罰「空泛總覽頁」：如果使用者在查特定電影，但網頁標題只是泛泛的「恐怖片推薦」，扣 55 分將其壓到後面
-=======
+
     /**
      * 類型總覽頁懲罰。
      *
@@ -594,7 +547,7 @@ public class WebPage {
      * @param userQueryTerms 查詢詞
      * @return 0 或 -55
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private double computeGenericOverviewPenalty(String safeTitle, List<String> userQueryTerms) {
         if (safeTitle == null || safeTitle.isBlank() || userQueryTerms == null || userQueryTerms.isEmpty()) {
             return 0.0;
@@ -611,9 +564,9 @@ public class WebPage {
         return titleContainsUserTopic ? 0.0 : -55.0;
     }
 
-<<<<<<< HEAD
+
     // 檢查字典裡的某個關鍵字，是否剛好就是使用者這次輸入的查詢詞（若是，則免除 20 次上限的懲罰）
-=======
+
     /**
      * 判斷某個關鍵字是不是使用者自己查的詞（完全相同，或互相包含）。
      * 用來豁免「出現超過 20 次就歸零」的規則：使用者查的片名在專頁出現很多次是正常的。
@@ -622,7 +575,7 @@ public class WebPage {
      * @param userQueryTerms 查詢詞
      * @return 是否屬於使用者查詢的詞
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private boolean isMatchingUserQueryTerm(String kwName, List<String> userQueryTerms) {
         if (kwName == null || userQueryTerms == null || userQueryTerms.isEmpty()) {
             return false;
@@ -638,10 +591,10 @@ public class WebPage {
         return false;
     }
 
-<<<<<<< HEAD
+
     // 中文模糊比對輔助：將使用者查詢詞拆成單一中文字（排除「電影、恐怖、線上看」等常見泛用字），
     // 計算有多少核心字元出現在標題（+2分）或內文（+1分）中
-=======
+
     /**
      * 中文單字比對：處理「網頁沒有完整出現查詢詞，但有出現其中的字」的情況。
      *
@@ -654,7 +607,7 @@ public class WebPage {
      * @param userQueryTerms 查詢詞
      * @return 命中分數總和；0 代表完全沒有共同的字
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private int countSharedCoreCharacters(String safeTitle, String safeBody, List<String> userQueryTerms) {
         String titleZone = safeTitle != null ? safeTitle : "";
         String bodyZone = safeBody != null ? safeBody : "";
@@ -678,11 +631,11 @@ public class WebPage {
         return hits;
     }
 
-<<<<<<< HEAD
+
     // =========================================================================
     // 子網頁（延伸連結）專用簡化計分法：不比對使用者查詢詞，只評估該子網頁本身的恐怖/影視純度
     // =========================================================================
-=======
+
     /**
      * 子網頁計分（簡化版）。
      *
@@ -698,7 +651,7 @@ public class WebPage {
      * @param keywordList 關鍵字權重表
      * @return 子網頁分數
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public double computeSubPageScore(KeywordList keywordList) {
         String safeTitle = this.title != null ? this.title : "";
         String safeBody = (this.content != null && !this.content.isEmpty())
@@ -742,10 +695,10 @@ public class WebPage {
         return this.score;
     }
 
-<<<<<<< HEAD
+
     // 影音/串流平台字數補償：因為 Netflix、Disney+ 或 YouTube 頁面通常只有簡短簡介（內文少於 400 字），
     // 若不補償會吃虧，因此只要標題有命中片名，就額外給予 16 ~ 38 分的補償
-=======
+
     /**
      * 影音平台稀疏內文補償。
      *
@@ -764,7 +717,7 @@ public class WebPage {
      * @param matchedDistinctTerms 有命中的查詢詞數量
      * @return 補償分數
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private double computeMediaSparseContentCompensation(String safeTitle, String safeBody, int matchedDistinctTerms) {
         if (matchedDistinctTerms == 0) return 0.0;
 
@@ -788,11 +741,11 @@ public class WebPage {
         return titleHit ? bonus : 0.0;
     }
 
-<<<<<<< HEAD
+
     // 搜尋意圖精準加分（Intent Boost）：
     // - 使用者搜「XX 線上看」且網頁是正版串流平台 -> 重賞 +110 分，直接推上第一名
     // - 使用者搜「XX 影評/劇情解析」且網頁是權威影評/百科/YouTube -> 獎勵 +75 分
-=======
+
     /**
      * 意圖加分：使用者想做的事和網站類型吻合時大幅加分。
      *
@@ -807,7 +760,7 @@ public class WebPage {
      * @param safeTitle      標題
      * @return 0、75 或 110
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private double computeIntentBoost(List<String> userQueryTerms, String safeTitle) {
         if (userQueryTerms == null || userQueryTerms.isEmpty()) return 0.0;
 
@@ -838,9 +791,9 @@ public class WebPage {
         return 0.0;
     }
 
-<<<<<<< HEAD
+
     // 中文語系親和力加分：只要網頁標題或摘要含有中文字，額外 +10 分，讓中文使用者優先看到中文結果
-=======
+
     /**
      * 華語親和加成：英文查詢時，標題或摘要含中文的網頁 +10 分（分數 &gt; 0 才加）。
      *
@@ -848,7 +801,7 @@ public class WebPage {
      * 而排序看的是樹的總分（WebNode.nodeScore），所以這 10 分只改到這一頁的 {@code score}，
      * 實際上不會影響排名。
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public void applyChineseAffinityBoost() {
         if (this.score <= 0.0) return;
         String combined = (this.title != null ? this.title : "") + " " + (this.snippet != null ? this.snippet : "");
@@ -857,9 +810,9 @@ public class WebPage {
         }
     }
 
-<<<<<<< HEAD
+
     // 網域與來源信譽評估：盜版重罰 -28 分、正版串流 +22 分、權威影視網站 +14 分
-=======
+
     /**
      * 網域權威度調整（依序檢查，命中第一個就回傳）：
      * <ol>
@@ -872,7 +825,7 @@ public class WebPage {
      * @param safeTitle 標題
      * @return 調整分數
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private double computeDomainAndSourceAdjustment(String safeTitle) {
         String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
         String lowerTitle = safeTitle.toLowerCase();
@@ -898,10 +851,10 @@ public class WebPage {
         return 0.0;
     }
 
-<<<<<<< HEAD
+
     // 判斷一個查詢詞是否具有實質意義：
     // 過濾掉英文停用詞（如 the, film）以及單一英文字母，但保留「單一中日韓文字」（例如國片《咒》只有一個字，必須保留）
-=======
+
     /**
      * 判斷查詢詞是否有意義、值得拿來計分。
      *
@@ -914,7 +867,7 @@ public class WebPage {
      * @param term 查詢詞
      * @return 是否有意義
      */
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     private boolean isMeaningfulTerm(String term) {
         if (term == null) return false;
         String t = term.trim().toLowerCase();
@@ -930,13 +883,13 @@ public class WebPage {
         return true;
     }
 
-<<<<<<< HEAD
+
     // =========================================================================
     // 以下為各欄位的 Getter 與 Setter（讀取與設定網頁屬性）
     // =========================================================================
-=======
+
     // ---- getter / setter ----
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
+
     public String getUrl() { return url; }
     public void setUrl(String url) { this.url = url; }
     public String getTitle() { return title; }

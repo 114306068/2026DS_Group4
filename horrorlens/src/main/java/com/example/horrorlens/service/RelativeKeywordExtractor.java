@@ -88,31 +88,19 @@ public class RelativeKeywordExtractor {
             return List.of();
         }
 
-<<<<<<< HEAD
         // 1. 準備「黑名單集合」，把通用停用字跟使用者剛剛打過的字排除掉
-=======
-        // 1. 建立排除清單（停用字 + 使用者自己查的詞）
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         Set<String> excludedTokens = buildExcludedSet(rawQuery);
         // 2. 準備「候選詞計分板」：Key 是候選詞，Value 是累計的熱度分數
         Map<String, Integer> frequencyMap = new HashMap<>();
 
-<<<<<<< HEAD
         // 3. 只挑排名前 5 名的主網頁來分析（確保資料來源精準，不被後排雜訊干擾）
-=======
-        // 2. 只看前幾名主網頁，累加每個候選詞的分數
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         int inspectLimit = Math.min(TOP_TREES_ANALYZED, rankedTrees.size());
         for (int i = 0; i < inspectLimit; i++) {
             WebPage page = rankedTrees.get(i).getRoot().getPage();
             accumulatePageKeywords(page, excludedTokens, frequencyMap);
         }
 
-<<<<<<< HEAD
         // 4. 依分數高低選出前 limit 名（例如前 8 名），並組裝成完整的搜尋建議詞
-=======
-        // 3. 取分數最高的前 limit 個，4. 組成可以直接點擊搜尋的字串
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         List<String> topEntities = rankTopEntities(frequencyMap, limit);
         return formatAsSearchQueries(topEntities, rawQuery);
     }
@@ -210,16 +198,8 @@ public class RelativeKeywordExtractor {
     }
 
     /**
-<<<<<<< HEAD
 - 取累計分數 &ge; 2 的候選詞，依分數由高到低取前 limit 個。
 - 分數相同時的先後順序不固定（HashMap 沒有順序）。
-=======
-     * 取累計分數 &ge; 2 的候選詞，依分數由高到低取前 limit 個。
-     * 分數相同時的先後順序不固定（HashMap 沒有順序）。
-     *
-     * <p>排序用 Stream.sorted（內部是 TimSort，O(n log n)）。候選詞通常只有幾十個，
-     * 全部排序後取前 limit 個即可，成本可以忽略。
->>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
      */
     // 使用 Java Stream 管線進行過濾與排序：只保留至少 2 分的詞，由高到低取前 N 名
     private List<String> rankTopEntities(Map<String, Integer> freqMap, int limit) {
