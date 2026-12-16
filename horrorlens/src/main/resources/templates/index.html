@@ -263,6 +263,39 @@
             opacity: 1;
         }
 
+        /* ==================== 聖誕彩蛋：飄雪與八音盒特效 ==================== */
+        #xmasSnowLayer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 45;
+            overflow: hidden;
+        }
+        .xmas-flake {
+            position: absolute;
+            top: -20px;
+            color: rgba(248, 250, 252, 0.75);
+            text-shadow: 0 0 6px rgba(239, 68, 68, 0.45);
+            user-select: none;
+            animation: xmasSnowFall linear infinite;
+        }
+        @keyframes xmasSnowFall {
+            0% {
+                transform: translateY(-20px) translateX(0) rotate(0deg);
+                opacity: 0;
+            }
+            15% {
+                opacity: 0.85;
+            }
+            85% {
+                opacity: 0.75;
+            }
+            100% {
+                transform: translateY(105vh) translateX(28px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+
         ::-webkit-scrollbar {
             width: 8px;
         }
@@ -282,6 +315,49 @@
 
     <div class="film-grain"></div>
     <div class="screen-vignette"></div>
+    <!-- 聖誕彩蛋飄雪容器（預設隱藏） -->
+    <div id="xmasSnowLayer" class="hidden"></div>
+
+    <!-- ==================== 聖誕彩蛋：午夜聖誕八音盒懸浮播放器 ==================== -->
+    <aside id="xmasMusicBox"
+           class="hidden fixed bottom-5 right-5 z-50 max-w-xs w-[calc(100%-2.5rem)] rounded-2xl bg-gradient-to-br from-[#1f0b0e] via-[#141219] to-[#0c1614] border border-red-700/70 shadow-2xl shadow-red-950/80 p-3.5 backdrop-blur-md">
+        <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="w-7 h-7 rounded-full bg-red-950/90 border border-red-500/60 flex items-center justify-center text-amber-300 shrink-0">
+                    <i id="xmasGearIcon" class="fa-solid fa-snowflake text-xs"></i>
+                </span>
+                <div class="min-w-0">
+                    <div class="font-reel-mono text-[10px] tracking-wider text-emerald-400 uppercase flex items-center gap-1.5">
+                        <span>XMAS EASTER EGG</span>
+                        <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    </div>
+                    <h4 id="xmasTrackTitle" class="text-xs font-bold text-stone-100 truncate">
+                        午夜八音盒 · 《平安夜》
+                    </h4>
+                </div>
+            </div>
+            <button type="button" onclick="ChristmasEasterEggModule.close()" title="關閉聖誕彩蛋"
+                    class="text-stone-500 hover:text-stone-200 px-1.5 py-0.5 transition-colors cursor-pointer">
+                <i class="fa-solid fa-xmark text-xs"></i>
+            </button>
+        </div>
+
+        <p id="xmasStatusHint" class="font-typewriter text-[11px] text-stone-400 mb-2.5 leading-snug">
+            鈴聲在寂靜的放映室裡緩緩響起……
+        </p>
+
+        <div class="flex items-center gap-2">
+            <button type="button" id="xmasPlayPauseBtn" onclick="ChristmasEasterEggModule.togglePlay()"
+                    class="flex-1 px-3 py-1.5 rounded-lg bg-gradient-to-r from-red-800 to-red-900 hover:from-red-700 hover:to-red-800 text-stone-100 border border-red-500/50 text-xs font-medium flex items-center justify-center gap-1.5 transition-all cursor-pointer">
+                <i id="xmasPlayIcon" class="fa-solid fa-play text-[10px]"></i>
+                <span id="xmasPlayLabel">播放八音盒</span>
+            </button>
+            <button type="button" onclick="ChristmasEasterEggModule.switchTrack()" title="切換聖誕曲目"
+                    class="px-2.5 py-1.5 rounded-lg bg-stone-900/90 hover:bg-emerald-950/70 text-emerald-300 border border-stone-700 hover:border-emerald-700/60 text-xs font-reel-mono transition-colors cursor-pointer">
+                <i class="fa-solid fa-forward-step text-[10px] mr-1"></i>換曲
+            </button>
+        </div>
+    </aside>
 
     <header class="relative z-10">
         <div class="filmstrip-bar"></div>
@@ -1506,11 +1582,274 @@
             return { init };
         })();
 
+        // =====================================================================
+        // 聖誕彩蛋模組 (ChristmasEasterEggModule)：
+        // 當輸入「聖誕 / 聖誕節 / 耶誕 / Christmas / Xmas」時啟動午夜八音盒與飄雪特效
+        // =====================================================================
+        const ChristmasEasterEggModule = (() => {
+            const XMAS_PATTERN = /(聖誕|聖誕節|耶誕|耶誕節|christmas|xmas|santa)/i;
+
+            // 音符頻率表 (Hz)
+            const N = {
+                C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+                C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, R: 0
+            };
+
+            // 內建兩首經典聖誕八音盒樂譜：[音高頻率, 拍數]
+            const TRACKS = [
+                {
+                    name: '午夜八音盒 · 《平安夜》',
+                    hint: '聖善夜，暗影中發條緩緩轉動……',
+                    tempoMs: 420,
+                    notes: [
+                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1], [N.E4, 3],
+                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1], [N.E4, 3],
+                        [N.D5, 2],   [N.D5, 1],   [N.B4, 3],
+                        [N.C5, 2],   [N.C5, 1],   [N.G4, 3],
+                        [N.A4, 2],   [N.A4, 1],   [N.C5, 1.5], [N.B4, 0.5], [N.A4, 1],
+                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1],   [N.E4, 3],
+                        [N.D5, 2],   [N.D5, 1],   [N.F5, 1.5], [N.D5, 0.5], [N.B4, 1],
+                        [N.C5, 3],   [N.E5, 3],
+                        [N.C5, 1],   [N.G4, 1],   [N.E4, 1],   [N.G4, 1.5], [N.F4, 0.5], [N.D4, 1],
+                        [N.C4, 4],   [N.R, 1]
+                    ]
+                },
+                {
+                    name: '午夜八音盒 · 《聖誕鈴聲》',
+                    hint: '雪橇鈴聲穿過迷霧森林而來……',
+                    tempoMs: 280,
+                    notes: [
+                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
+                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
+                        [N.E4, 1], [N.G4, 1], [N.C4, 1.5], [N.D4, 0.5], [N.E4, 4],
+                        [N.F4, 1], [N.F4, 1], [N.F4, 1.5], [N.F4, 0.5],
+                        [N.F4, 1], [N.E4, 1], [N.E4, 1],   [N.E4, 0.5], [N.E4, 0.5],
+                        [N.E4, 1], [N.D4, 1], [N.D4, 1],   [N.E4, 1],   [N.D4, 2], [N.G4, 2],
+                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
+                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
+                        [N.E4, 1], [N.G4, 1], [N.C4, 1.5], [N.D4, 0.5], [N.E4, 4],
+                        [N.F4, 1], [N.F4, 1], [N.F4, 1.5], [N.F4, 0.5],
+                        [N.F4, 1], [N.E4, 1], [N.E4, 1],   [N.E4, 0.5], [N.E4, 0.5],
+                        [N.G4, 1], [N.G4, 1], [N.F4, 1],   [N.D4, 1],   [N.C4, 4], [N.R, 1.5]
+                    ]
+                }
+            ];
+
+            let audioCtx = null;
+            let isPlaying = false;
+            let isDismissed = false;
+            let trackIdx = 0;
+            let noteIdx = 0;
+            let timerId = null;
+            let snowBuilt = false;
+
+            function ensureAudioContext() {
+                if (!audioCtx) {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (Ctx) audioCtx = new Ctx();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
+                }
+            }
+
+            // 用 Web Audio API 合成帶有金屬泛音與輕微走音感的復古八音盒音色
+            function pluckMusicBoxNote(freq, durationSec) {
+                if (!audioCtx || audioCtx.state !== 'running' || !freq) return;
+                const now = audioCtx.currentTime;
+
+                // 主音（正弦波，溫暖清脆）
+                const mainOsc = audioCtx.createOscillator();
+                mainOsc.type = 'sine';
+                mainOsc.frequency.setValueAtTime(freq, now);
+
+                // 高八度金屬泛音（模擬八音盒音梳震動，並故意微調 -4 cents 營造詭異年代感）
+                const bellOsc = audioCtx.createOscillator();
+                bellOsc.type = 'triangle';
+                bellOsc.frequency.setValueAtTime(freq * 2, now);
+                bellOsc.detune.setValueAtTime(-4, now);
+
+                const mainGain = audioCtx.createGain();
+                const bellGain = audioCtx.createGain();
+
+                // 八音盒特有的瞬間撥弦起音與自然衰減包絡線
+                mainGain.gain.setValueAtTime(0.0001, now);
+                mainGain.gain.exponentialRampToValueAtTime(0.16, now + 0.015);
+                mainGain.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.45, durationSec * 1.4));
+
+                bellGain.gain.setValueAtTime(0.0001, now);
+                bellGain.gain.exponentialRampToValueAtTime(0.035, now + 0.008);
+                bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+
+                mainOsc.connect(mainGain);
+                bellOsc.connect(bellGain);
+                mainGain.connect(audioCtx.destination);
+                bellGain.connect(audioCtx.destination);
+
+                mainOsc.start(now);
+                bellOsc.start(now);
+                mainOsc.stop(now + Math.max(0.5, durationSec * 1.5));
+                bellOsc.stop(now + 0.32);
+            }
+
+            function scheduleNextNote() {
+                if (!isPlaying) return;
+                const track = TRACKS[trackIdx];
+                const [freq, beats] = track.notes[noteIdx];
+                const stepMs = beats * track.tempoMs;
+
+                if (freq > 0) {
+                    pluckMusicBoxNote(freq, stepMs / 1000);
+                }
+
+                noteIdx = (noteIdx + 1) % track.notes.length;
+                timerId = setTimeout(scheduleNextNote, stepMs);
+            }
+
+            function buildSnowflakes() {
+                if (snowBuilt) return;
+                const layer = document.getElementById('xmasSnowLayer');
+                if (!layer) return;
+                snowBuilt = true;
+
+                const glyphs = ['❄', '❅', '❆', '•'];
+                for (let i = 0; i < 26; i++) {
+                    const flake = document.createElement('span');
+                    flake.className = 'xmas-flake';
+                    flake.textContent = glyphs[i % glyphs.length];
+                    flake.style.left = `${Math.random() * 100}%`;
+                    flake.style.fontSize = `${10 + Math.random() * 12}px`;
+                    flake.style.animationDuration = `${7 + Math.random() * 9}s`;
+                    flake.style.animationDelay = `${-Math.random() * 10}s`;
+                    layer.appendChild(flake);
+                }
+            }
+
+            function updateUI() {
+                const box = document.getElementById('xmasMusicBox');
+                const snow = document.getElementById('xmasSnowLayer');
+                const titleEl = document.getElementById('xmasTrackTitle');
+                const hintEl = document.getElementById('xmasStatusHint');
+                const playIcon = document.getElementById('xmasPlayIcon');
+                const playLabel = document.getElementById('xmasPlayLabel');
+                const gearIcon = document.getElementById('xmasGearIcon');
+                if (!box) return;
+
+                const track = TRACKS[trackIdx];
+                if (titleEl) titleEl.textContent = track.name;
+                if (hintEl) {
+                    hintEl.textContent = (audioCtx && audioCtx.state === 'suspended')
+                        ? '瀏覽器阻擋自動發聲，請點擊下方按鈕啟動八音盒 🎵'
+                        : track.hint;
+                }
+                if (playIcon) {
+                    playIcon.className = isPlaying
+                        ? 'fa-solid fa-pause text-[10px]'
+                        : 'fa-solid fa-play text-[10px]';
+                }
+                if (playLabel) {
+                    playLabel.textContent = isPlaying ? '暫停音樂' : '播放八音盒';
+                }
+                if (gearIcon) {
+                    gearIcon.classList.toggle('spin-reel', isPlaying);
+                }
+                if (snow) {
+                    snow.classList.remove('hidden');
+                }
+            }
+
+            function startMusic() {
+                ensureAudioContext();
+                if (isPlaying) {
+                    updateUI();
+                    return;
+                }
+                isPlaying = true;
+                updateUI();
+                scheduleNextNote();
+            }
+
+            function stopMusic() {
+                isPlaying = false;
+                clearTimeout(timerId);
+                timerId = null;
+                updateUI();
+            }
+
+            function togglePlay() {
+                ensureAudioContext();
+                if (isPlaying) {
+                    stopMusic();
+                } else {
+                    startMusic();
+                }
+            }
+
+            function switchTrack() {
+                trackIdx = (trackIdx + 1) % TRACKS.length;
+                noteIdx = 0;
+                clearTimeout(timerId);
+                ensureAudioContext();
+                isPlaying = true;
+                updateUI();
+                scheduleNextNote();
+            }
+
+            function activate() {
+                if (isDismissed) return;
+                const box = document.getElementById('xmasMusicBox');
+                if (!box) return;
+                buildSnowflakes();
+                box.classList.remove('hidden');
+                startMusic();
+            }
+
+            function close() {
+                isDismissed = true;
+                stopMusic();
+                document.getElementById('xmasMusicBox')?.classList.add('hidden');
+                document.getElementById('xmasSnowLayer')?.classList.add('hidden');
+            }
+
+            function evaluate(text) {
+                if (XMAS_PATTERN.test((text || '').trim())) {
+                    isDismissed = false;
+                    activate();
+                }
+            }
+
+            function init() {
+                const input = document.getElementById('searchInput');
+                if (!input) return;
+
+                // 若載入頁面時查詢字詞已包含聖誕關鍵字（例如搜尋「聖誕節」後的結果頁）
+                if (XMAS_PATTERN.test(input.value.trim())) {
+                    activate();
+                    // 若瀏覽器因頁面剛跳轉而暫停音效，使用者在頁面任一處點擊或按鍵時自動喚醒八音盒
+                    const unlockOnce = () => {
+                        if (!isDismissed && isPlaying && audioCtx && audioCtx.state === 'suspended') {
+                            audioCtx.resume().then(updateUI).catch(() => {});
+                        }
+                        document.removeEventListener('pointerdown', unlockOnce);
+                        document.removeEventListener('keydown', unlockOnce);
+                    };
+                    document.addEventListener('pointerdown', unlockOnce);
+                    document.addEventListener('keydown', unlockOnce);
+                }
+
+                // 即時偵測使用者在搜尋框打字（打字本身即為合法互動，可直接播音樂）
+                input.addEventListener('input', () => evaluate(input.value));
+            }
+
+            return { init, togglePlay, switchTrack, close };
+        })();
+
         document.addEventListener('DOMContentLoaded', () => {
             ApiKeyModule.syncToForm();
             ApiKeyModule.cleanUrlParam();
             SearchUIModule.init();
             CareSupportModule.init();
+            ChristmasEasterEggModule.init();
             AutocompleteModule.init();
             HighlightModule.apply();
             CategoryFilterModule.init();
@@ -1519,3 +1858,12 @@
     </script>
 </body>
 </html>
+```
+
+### 彩蛋功能說明
+
+我為你的頁面新增了 **`ChristmasEasterEggModule`（午夜聖誕八音盒彩蛋）**，沒有改動你原本的任何搜尋與後端串接邏輯：
+
+1. **觸發關鍵字**：只要在搜尋框輸入或搜尋 **`聖誕`、`聖誕節`、`耶誕`、`耶誕節`、`Christmas`、`Xmas`、`Santa`**（不分大小寫）就會觸發。
+2. **無外部音檔依賴（Web Audio API 合成）**：透過正弦波與微走音三角波即時合成老舊發條八音盒的清脆金屬音色，內建**《平安夜》**與**《聖誕鈴聲》**兩首曲目，可隨時點擊「換曲」、「暫停」或關閉。
+3. **視覺氛圍連動**：觸發時畫面背景會緩緩飄下雪花，右下角會浮現與 HorrorLens 暗紅膠卷風格一致的迷你八音盒控制器；若瀏覽器阻擋剛載入頁面的自動播放，只要點擊播放器按鈕（或在頁面任一處點擊）就會立刻開始演奏。
