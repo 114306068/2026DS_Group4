@@ -187,6 +187,17 @@ public class SearchEngine {
         String key = canonicalUrlKey(incoming.getUrl());
         WebPage existing = mergedPages.get(key);
         if (existing == null) {
+            String incomingTitleKey = normalizeTitleKey(incoming.getTitle());
+            if (!incomingTitleKey.isEmpty()) {
+                for (WebPage p : mergedPages.values()) {
+                    if (incomingTitleKey.equals(normalizeTitleKey(p.getTitle()))) {
+                        existing = p;
+                        break;
+                    }
+                }
+            }
+        }
+        if (existing == null) {
             mergedPages.put(key, incoming);
         } else if (incoming.getTavilyScore() > existing.getTavilyScore()) {
             existing.setTavilyScore(incoming.getTavilyScore());
@@ -194,6 +205,11 @@ public class SearchEngine {
                 existing.setSnippet(incoming.getSnippet());
             }
         }
+    }
+
+    private String normalizeTitleKey(String title) {
+        if (title == null) return "";
+        return title.replaceAll("\\s+", " ").trim().toLowerCase();
     }
 
     public QueryExpander.DetectedQuery analyzeQuery(String rawQuery) {
@@ -333,6 +349,9 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
         return decoded.trim().toLowerCase()
+            .replaceFirst("#.*$", "")
+            .replaceAll("([?&])(utm_[^=&]+|fbclid|gclid|srsltid|ref|source)=[^&]*", "$1")
+            .replaceAll("[?&]+$", "")
             .replaceFirst("^https?://(www\\.)?", "")
             .replaceFirst("/(zh-tw|zh-hant|zh-hans|zh-hk|zh-cn)/", "/")
             .replaceFirst("/amp/?$", "")

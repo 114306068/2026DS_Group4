@@ -45,7 +45,8 @@ public class WebPage {
         "inf.news", "sohu.com", "163.com", "toutiao.com", "sina.com.cn",
         "jendow.com.tw", "newton.com.tw", "twwiki.org", "baike.baidu.com",
         "hudong.com", "xuehua.us", "peekme.cc", "coco01.net", "bomb01.com",
-        "buzzhand.com", "teepr.com", "360doc.com", "zhidao.baidu.com"
+        "buzzhand.com", "teepr.com", "360doc.com", "zhidao.baidu.com",
+        "laoziliao.net", "shopee.tw", "momoshop.com.tw", "pchome.com.tw", "ruten.com.tw"
     );
 
     private static final List<String> PIRACY_SIGNALS = List.of(
@@ -200,23 +201,25 @@ public class WebPage {
         // 泛用恐怖／電影背景詞只作為領域入場券，上限壓低至 16.0
         double cappedDomainPurity = Math.min(16.0, filmScore + horrorScore);
 
-        // 整合 Tavily 原生語意分數加成（最高 +34.0 分），讓真正高語意相關報導浮出水面
-        double tavilySemanticBonus = (hasSolidFilmContext || horrorScore > 0.0)
-            ? Math.min(34.0, Math.max(0.0, this.tavilyScore) * 38.0)
-            : 0.0;
-
         double topicRelevanceScore = 0.0;
+        int sharedRootHits = 0;
         if (matchedDistinctTerms > 0) {
             topicRelevanceScore = queryScore * 1.5;
-        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 1.5) {
-            int sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
+        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && (coreHorrorScore >= 1.5 || hasSolidFilmContext)) {
+            sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
             if (sharedRootHits > 0) {
-                topicRelevanceScore = 30.0 + Math.min(sharedRootHits, 3) * 6.0;
-            } else if (hasSolidFilmContext) {
-                cappedDomainPurity = Math.min(8.0, cappedDomainPurity);
-                topicRelevanceScore = 16.0;
+                topicRelevanceScore = 26.0 + Math.min(sharedRootHits, 3) * 6.0;
             }
         }
+
+        // 僅在網頁確實提及使用者查詢主題（matchedDistinctTerms > 0 或 sharedRootHits > 0）時才套用 Tavily 語意加成，
+        // 避免完全沒提到查詢詞的「十大恐怖片單／劇本教學」靠查詢後綴「恐怖電影」拿滿 +34 分霸榜
+        boolean hasQueryContext = (userQueryTerms == null || userQueryTerms.isEmpty())
+            || matchedDistinctTerms > 0
+            || sharedRootHits > 0;
+        double tavilySemanticBonus = (hasQueryContext && (hasSolidFilmContext || horrorScore > 0.0))
+            ? Math.min(34.0, Math.max(0.0, this.tavilyScore) * 38.0)
+            : 0.0;
 
         double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation + tavilySemanticBonus;
         double totalPenalties = negativeScore + genericOverviewPenalty + spamPenalty;
