@@ -11,7 +11,8 @@ import java.util.regex.Pattern;
  * 1. 核心恐怖詞標題權重 5 倍，不限制標題計算次數；
  * 2. 同一個詞（標題＋內文合計）計分最高只計算 6 次，不同詞可累加；
  * 3. 若某詞重複提到超過 20 次（> 20）整詞不予計分（除非是使用者輸入的關鍵詞）；
- * 4. 社群平台（Instagram / Threads / TikTok / X）維持中性不扣分。
+ * 4. 支援單一中文字片名（如「咒」「牠」）精準計分，不再因長度為 1 被跳過；
+ * 5. 新增第三層「精準影視片名直擊層」，確保維基百科、Netflix、IMDb 等標題未含「恐怖」二字的官方專頁不被誤殺。
  */
 public class WebPage {
 
@@ -30,7 +31,7 @@ public class WebPage {
     private static final List<String> AUTHORITY_MOVIE_DOMAINS = List.of(
         "imdb.com", "rottentomatoes.com", "letterboxd.com", "wikipedia.org",
         "atmovies.com.tw", "movies.yahoo.com.tw", "vocus.cc", "themoviedb.org",
-        "namu.wiki", "kinolights.com", "watcha.com"
+        "namu.wiki", "kinolights.com", "watcha.com", "douban.com"
     );
 
     private static final List<String> PIRACY_SIGNALS = List.of(
@@ -136,7 +137,7 @@ public class WebPage {
                     filmScore += (effectiveTitleMatches * 5.0 + effectiveBodyMatches * 2.0) * kw.getWeight();
                 }
                 case HORROR, ENTITY -> {
-                    // 核心恐怖詞標題從 4 倍改成 5 倍
+                    // 核心恐怖詞標題權重 5 倍，不限標題計算次數
                     horrorTitleScore += (effectiveTitleMatches * 5.0) * kw.getWeight();
                     double pts = (effectiveTitleMatches * 5.0 + effectiveBodyMatches * 2.0) * kw.getWeight();
                     if (kw.getWeight() >= 1.0) {
@@ -153,6 +154,7 @@ public class WebPage {
         double horrorScore = coreHorrorScore + tier2HorrorScore;
         double queryScore = 0.0;
         int matchedDistinctTerms = 0;
+        int queryTitleHits = 0;
 
         if (userQueryTerms != null) {
             for (String term : userQueryTerms) {
@@ -161,6 +163,7 @@ public class WebPage {
                 int rawQBody = countKeyword(safeBody, term);
                 if (rawQTitle > 0 || rawQBody > 0) {
                     matchedDistinctTerms++;
+                    queryTitleHits += rawQTitle;
                     // 使用者輸入關鍵詞：標題不限次數，同一個詞最高計 6 次
                     int qTitle = rawQTitle;
                     int qBody = Math.min(rawQBody, Math.max(0, 6 - qTitle));
@@ -181,7 +184,7 @@ public class WebPage {
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 4.0;
 
-        // 1. 背景領域純度分（設定飽和上限 32.0，防止「恐怖電影」四個字在維基或片單中重複出現導致分數無限灌水）
+        // 1. 背景領域純度分（飽和上限 32.0，防止維基總覽詞頻灌水）
         double cappedDomainPurity = Math.min(32.0, filmScore + horrorScore);
 
         // 2. 主題關聯度分（佔總分核心主導地位）
@@ -197,7 +200,7 @@ public class WebPage {
 
         double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation;
 
-        // 【第一層：純恐怖電影主力層】必須具備實質核心恐怖語境 + 影視語境 + 主題關聯
+        // 【第一層：純恐怖電影主力層】具備實質核心恐怖語境 + 影視語境 + 主題關聯
         if (coreHorrorScore >= 2.4 && hasSolidFilmContext) {
             if (topicRelevanceScore > 0.0) {
                 double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + 15.0;
@@ -213,11 +216,22 @@ public class WebPage {
             }
         }
 
-        // 【第二層：一般電影／次要驚悚降級層】必須具備主題關聯且標題/網域有明確影視訊號
+        // 【第二層：一般電影／次要驚悚降級層】具備主題關聯且有影視或次要驚悚訊號
         boolean hasTitleCinemaOrHorrorSignal = filmTitleScore > 0.0 || horrorTitleScore > 0.0 || isVerifiedMovieDomain;
         if (topicRelevanceScore > 0.0 && hasTitleCinemaOrHorrorSignal && hasSolidFilmContext && horrorScore > 0.0) {
             double tier2Total = (cappedDomainPurity * 0.6) + (topicRelevanceScore * 0.85) + effectiveAuthorityBonus + negativeScore;
             this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
+            return this.score;
+        }
+
+        // 【第三層：精準影視實體／標題直接命中納入層】
+        // 只要標題（或已知影視網域）直接命中使用者輸入的關鍵詞，先納入候選池參與計分排序，
+        // 讓後續的權重矩陣與 AI 語意評審決定名次與是否淘汰，避免過早誤殺官方專頁與影評
+        if (topicRelevanceScore > 0.0 && (queryTitleHits > 0 || isVerifiedMovieDomain)) {
+            double filmBonus = hasSolidFilmContext ? 1.0 : 0.7;
+            double tier3Total = ((cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.75)) * filmBonus
+                + effectiveAuthorityBonus + negativeScore;
+            this.score = Math.max(0.0, Math.round(tier3Total * 10.0) / 10.0);
             return this.score;
         }
 
@@ -401,7 +415,17 @@ public class WebPage {
     private boolean isMeaningfulTerm(String term) {
         if (term == null) return false;
         String t = term.trim().toLowerCase();
-        return t.length() >= 2 && !QUERY_STOPWORDS.contains(t);
+        if (t.isEmpty() || QUERY_STOPWORDS.contains(t)) {
+            return false;
+        }
+        // 單一中/日/韓文片名（如「咒」「牠」）長度為 1 仍屬於有效核心詞，不可跳過
+        if (t.length() == 1) {
+            char ch = t.charAt(0);
+            return (ch >= '\u4E00' && ch <= '\u9FFF')
+                || (ch >= '\uAC00' && ch <= '\uD7AF')
+                || (ch >= '\u3040' && ch <= '\u30FF');
+        }
+        return true;
     }
 
     public String getUrl() { return url; }
