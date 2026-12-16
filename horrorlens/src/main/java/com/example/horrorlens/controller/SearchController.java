@@ -27,19 +27,35 @@ import java.util.regex.Pattern;
  * 展示層控制器 (SearchController)：
  * 捨棄寫死詞庫！直接串接真實網路搜尋建議 (Autocomplete API) 並融合恐怖電影領域語境，
  * 同時具備查詢結果記憶池，無論輸入任何冷門地點、題材或新片名皆能動態產生精準建議。
+ *
+ * <p>提供兩個端點：
+ * <ul>
+ *   <li>{@code GET /}：首頁與搜尋結果頁，以 Thymeleaf 樣板 templates/index.html 呈現；</li>
+ *   <li>{@code GET /api/suggest}：搜尋框的自動補全，回傳 JSON 字串陣列。</li>
+ * </ul>
+ *
+ * <p>記憶池與快取都存在記憶體中，重新啟動就會清空，也沒有數量上限（長時間執行會持續累積）。
  */
 @Controller
 public class SearchController {
 
+    /** 從 Google 自動補全的 JSON 回應中擷取每個雙引號字串 */
     private static final Pattern SUGGEST_ITEM_PATTERN = Pattern.compile("\"([^\"]+)\"");
+    /** 記憶池：有搜到結果的查詢與其相關關鍵字，優先用於自動補全（執行緒安全的 Set） */
     private final Set<String> learnedQueries = ConcurrentHashMap.newKeySet();
+    /** 自動補全快取（key = 小寫輸入），同樣的輸入不重複呼叫外部服務 */
     private final Map<String, List<String>> suggestCache = new ConcurrentHashMap<>();
+    /** 呼叫外部自動補全服務的 HTTP 用戶端 */
     private final RestTemplate restTemplate = new RestTemplate();
 
+    /** 搜尋核心 */
     private final SearchEngine searchEngine;
+    /** 相關關鍵字萃取 */
     private final RelativeKeywordExtractor relativeKeywordExtractor;
+    /** AI 重新排序（這裡只用來讀取 AI 狀態給畫面顯示） */
     private final AiReranker aiReranker;
 
+    /** 由 Spring 注入依賴的模組 */
     public SearchController(
         SearchEngine searchEngine,
         RelativeKeywordExtractor relativeKeywordExtractor,
@@ -50,6 +66,25 @@ public class SearchController {
         this.aiReranker = aiReranker;
     }
 
+    /**
+     * 首頁與搜尋結果頁。
+     *
+     * <p>沒有 query 參數時只顯示首頁；有 query 時：
+     * <ol>
+     *   <li>偵測語言並執行搜尋；</li>
+     *   <li>從結果萃取最多 8 個相關關鍵字；</li>
+     *   <li>有結果時，把查詢與相關關鍵字加入自動補全記憶池；</li>
+     *   <li>把結果、關鍵字、語言資訊與 AI 狀態放進 Model 給樣板使用。</li>
+     * </ol>
+     *
+     * <p>放進 Model 的屬性：query、trees、relativeKeywords、detectedLangCode、detectedLangLabel、
+     * nativeQuery（實際送出的主要搜尋字串）、aiStatusMessage、aiActive。
+     *
+     * @param query  使用者輸入的搜尋字串（可省略）
+     * @param apiKey 使用者自訂的 Tavily 金鑰（可省略）。注意它是 GET 參數，會出現在網址與伺服器紀錄中
+     * @param model  Spring MVC 的 Model
+     * @return 樣板名稱 "index"
+     */
     @GetMapping("/")
     public String index(
         @RequestParam(value = "query", required = false) String query,
@@ -81,6 +116,18 @@ public class SearchController {
         return "index";
     }
 
+    /**
+     * 搜尋框自動補全，最多回傳 6 筆建議，依序從三個來源補滿：
+     * <ol>
+     *   <li>記憶池中包含輸入字串的查詢（最多 3 筆）；</li>
+     *   <li>Google 公開自動補全，只保留與影視、恐怖相關的建議；</li>
+     *   <li>仍不足 6 筆時，用「輸入 + 恐怖電影 / 影評 / 真實事件…」等固定延伸詞補滿。</li>
+     * </ol>
+     * 結果會快取；注意之後記憶池新增的詞不會反映在已快取的輸入上。
+     *
+     * @param q 使用者目前輸入的文字
+     * @return 建議清單（JSON 陣列）；輸入為空時回傳空陣列
+     */
     @GetMapping("/api/suggest")
     @ResponseBody
     public List<String> suggest(@RequestParam(value = "q", defaultValue = "") String q) {
@@ -147,7 +194,14 @@ public class SearchController {
     }
 
     /**
-     * 呼叫公開自動補全端點取得真實使用者搜尋趨勢，完全免除寫死字典
+     * 呼叫公開自動補全端點取得真實使用者搜尋趨勢，完全免除寫死字典。
+     *
+     * <p>使用 Google 的 suggestqueries 端點（firefox 格式、繁中），回應形如
+     * {@code ["輸入", ["建議1", "建議2", ...]]}；程式從第二個 '[' 之後用正規表示式擷取各個字串，最多 6 筆。
+     * 這是非官方端點，格式或可用性可能隨時改變；這裡的 RestTemplate 也沒有設定逾時。
+     *
+     * @param query 使用者輸入
+     * @return 建議清單；連線失敗時回傳空清單
      */
     private List<String> fetchPublicAutocomplete(String query) {
         List<String> list = new ArrayList<>();
@@ -175,7 +229,11 @@ public class SearchController {
     }
 
     /**
-     * 過濾純生活消費詞（如訂房、優惠、交通），保留影視、串流、靈異與劇情相關詞
+     * 過濾純生活消費詞（如訂房、優惠、交通），保留影視、串流、靈異與劇情相關詞。
+     * 先檢查黑名單（命中即排除），再檢查白名單（必須含至少一個影視或恐怖相關詞）。
+     *
+     * @param suggestion 一筆自動補全建議
+     * @return 與影視或恐怖相關時回傳 true
      */
     private boolean isRelevantToCinemaOrHorror(String suggestion) {
         String lower = suggestion.toLowerCase();

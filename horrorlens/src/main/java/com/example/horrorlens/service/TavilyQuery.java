@@ -18,23 +18,63 @@ import java.util.Map;
 
 /**
  * 搜尋結果取得模組 (TavilyQuery)：
- * 採用極速穩定的 basic 模式，確保在 1 秒內完整取回搜尋結果，不發生逾時或截斷。
+ * 呼叫 Tavily 搜尋 API ({@code POST https://api.tavily.com/search}) 取回網頁清單，
+ * 轉成 {@link WebPage}（網址、標題、摘要）。
+ *
+ * <p>採用 basic 搜尋深度，速度快、費用低，只回傳摘要不回傳完整內文；
+ * 完整內文由 SearchEngine 另外用 Jsoup 抓取。
+ *
+ * <p>設定值（application.properties）：
+ * <ul>
+ *   <li>{@code tavily.enabled}：是否啟用，預設 false；</li>
+ *   <li>{@code tavily.apiKey}：預設 API Key。</li>
+ * </ul>
+ * 使用者在網頁上自行輸入的 API Key（customApiKey）優先於設定檔，且即使 tavily.enabled=false 也會使用。
+ *
+ * <p>任何錯誤（網路、金鑰無效、額度用完）都只會印出錯誤訊息並回傳空清單，不會丟出例外。
+ * 注意：這裡的 RestTemplate 沒有設定逾時，Tavily 回應很慢時會一直等待。
  */
 @Service
 public class TavilyQuery {
 
+    /** 是否啟用 Tavily（設定檔 tavily.enabled） */
     @Value("${tavily.enabled:false}")
     private boolean tavilyEnabled;
 
+    /** 預設 API Key（設定檔 tavily.apiKey） */
     @Value("${tavily.apiKey:}")
     private String apiKey;
 
+    /** HTTP 用戶端（RestTemplate 本身是執行緒安全的，可共用） */
     private final RestTemplate restTemplate = new RestTemplate();
 
+    /**
+     * 使用設定檔中的預設 API Key 搜尋。
+     *
+     * @param searchQuery 搜尋字串
+     * @param maxResults  最多回傳幾筆
+     * @return 搜尋到的網頁；失敗時為空清單
+     */
     public List<WebPage> query(String searchQuery, int maxResults) {
         return query(searchQuery, maxResults, null);
     }
 
+    /**
+     * 搜尋並回傳網頁清單。
+     *
+     * <p>以下情況直接回傳空清單、不發出請求：
+     * <ul>
+     *   <li>未啟用 Tavily 且沒有使用者自訂金鑰；</li>
+     *   <li>找不到任何可用金鑰；</li>
+     *   <li>搜尋字串為空。</li>
+     * </ul>
+     * 網址為 PDF 或圖片的結果會被略過；沒有標題的結果標題設為「未命名網頁」。
+     *
+     * @param searchQuery  搜尋字串（可包含 site: 等 Tavily 支援的語法）
+     * @param maxResults   最多回傳幾筆
+     * @param customApiKey 使用者自訂金鑰；null 或空白時改用設定檔金鑰
+     * @return 搜尋到的網頁；失敗時為空清單
+     */
     public List<WebPage> query(String searchQuery, int maxResults, String customApiKey) {
         List<WebPage> pages = new ArrayList<>();
         String effectiveKey = (customApiKey != null && !customApiKey.trim().isEmpty())
@@ -88,6 +128,10 @@ public class TavilyQuery {
         return pages;
     }
 
+    /**
+     * 判斷網址是否為 PDF 或圖片檔（這類檔案無法當成網頁解析計分）。
+     * 只檢查網址結尾，帶有查詢參數的網址（如 a.pdf?x=1）不會被判定。
+     */
     private boolean isBinaryAsset(String url) {
         String lower = url.toLowerCase();
         return lower.endsWith(".pdf") || lower.endsWith(".jpg") || lower.endsWith(".png") || lower.endsWith(".gif");
