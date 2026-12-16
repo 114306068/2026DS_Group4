@@ -46,8 +46,10 @@ public class WebNode {
      * @param child 要加入的子節點
      */
     public void addChild(WebNode child) {
-        child.setParent(this);
-        this.children.add(child);
+        if (child != null) {
+            child.setParent(this);
+            this.children.add(child);
+        }
     }
 
     /**
@@ -59,14 +61,6 @@ public class WebNode {
      *   <li>非葉節點：nodeScore = 自身分數 + 0.5 × Σ 子節點分數。</li>
      * </ol>
      *
-     * <p>注意：
-     * <ul>
-     *   <li>若在加入子節點之後才呼叫本方法，子節點也會改用 computeScore（主網頁計分公式），
-     *       覆蓋掉先前用 computeSubPageScore 算出的子網頁分數；</li>
-     *   <li>目前 SearchEngine 是「先計分、後加入子節點」，所以實際的樹總分只包含根節點自身分數，
-     *       子網頁只用於畫面展示，不影響排序。</li>
-     * </ul>
-     *
      * @param keywordList 關鍵字權重表
      * @param queryTerms  使用者查詢拆出的計分詞
      */
@@ -76,8 +70,12 @@ public class WebNode {
             child.computeNodeScore(keywordList, queryTerms);
             childrenSum += child.getNodeScore();
         }
-        page.computeScore(keywordList, queryTerms);
-        this.nodeScore = page.getScore() + 0.5 * childrenSum;
+        if (page != null) {
+            page.computeScore(keywordList, queryTerms);
+            this.nodeScore = Math.round((page.getScore() + 0.5 * childrenSum) * 10.0) / 10.0;
+        } else {
+            this.nodeScore = Math.round((0.5 * childrenSum) * 10.0) / 10.0;
+        }
     }
 
     /**
@@ -115,8 +113,17 @@ public class WebNode {
         return children;
     }
 
-    /** @return 最近一次 {@link #computeNodeScore} 算出的節點總分 */
+    /** @return 最近一次 {@link #computeNodeScore} 或 AI 融合後設定的節點總分 */
     public double getNodeScore() {
         return nodeScore;
+    }
+
+    /**
+     * 供 {@code AiReranker} 將 AI 相關度與規則分數融合後的最終恐怖指數寫回根節點。
+     *
+     * @param nodeScore 融合後的最終恐怖指數
+     */
+    public void setNodeScore(double nodeScore) {
+        this.nodeScore = Math.round(nodeScore * 10.0) / 10.0;
     }
 }

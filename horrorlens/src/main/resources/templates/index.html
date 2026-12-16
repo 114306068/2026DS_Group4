@@ -569,16 +569,6 @@
                     </div>
 
                     <div class="flex items-center gap-2">
-                        <!-- AI 語意相關度評分徽章（當後端成功取得 Claude 評分時顯示） -->
-                        <div th:if="${tree.aiScore != null}"
-                             th:data-tooltip="${tree.aiReason != null ? tree.aiReason : 'Claude AI 語意相關度評分'}"
-                             class="reel-tooltip flex items-center gap-1.5 bg-purple-950/60 px-2.5 py-1 rounded-lg border border-purple-700/60 shadow-inner cursor-help">
-                            <i class="fa-solid fa-wand-magic-sparkles text-[11px] text-purple-400"></i>
-                            <span class="font-reel-mono text-[11px] text-purple-300 uppercase">AI 相關度</span>
-                            <span class="font-reel-mono text-sm sm:text-base font-bold text-purple-200"
-                                  th:text="${tree.aiScore + '/10'}">9/10</span>
-                        </div>
-
                         <div class="flex items-center gap-2 bg-stone-950/90 px-3 py-1 rounded-lg border border-red-900/50 shadow-inner">
                             <span class="font-reel-mono text-[11px] text-stone-400 uppercase">恐怖指數</span>
                             <span class="font-reel-mono text-base sm:text-lg font-bold text-red-500"
