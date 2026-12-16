@@ -28,9 +28,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 public class SearchEngine {
 
-    /** 平行抓取所有主網頁 DOM 的整體截止時間（毫秒） */
     private static final long CRAWL_DEADLINE_MS = 1200L;
-    /** 搜尋結果 LRU 快取存活時間：15 分鐘 */
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -110,8 +108,8 @@ public class SearchEngine {
                 () -> tavilyQuery.query(detected.expandedQuery(), 8, customApiKey), crawlerPool
             );
 
-            for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
-            for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
+            for (WebPage p : zhFuture.join()) mergePagePreferHigherTavilyScore(mergedPages, p);
+            for (WebPage p : enFuture.join()) mergePagePreferHigherTavilyScore(mergedPages, p);
         } else if (detected.horrorShortQuery() != null && !detected.horrorShortQuery().isEmpty()) {
             String exactOrderHorrorMovie = rawQuery.trim() + " 恐怖電影";
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
@@ -121,11 +119,11 @@ public class SearchEngine {
                 () -> tavilyQuery.query(detected.horrorShortQuery(), 10, customApiKey), crawlerPool
             );
 
-            for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
-            for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
+            for (WebPage p : mainFuture.join()) mergePagePreferHigherTavilyScore(mergedPages, p);
+            for (WebPage p : shortFuture.join()) mergePagePreferHigherTavilyScore(mergedPages, p);
         } else {
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
-            for (WebPage p : primaryPages) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
+            for (WebPage p : primaryPages) mergePagePreferHigherTavilyScore(mergedPages, p);
         }
 
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
@@ -149,7 +147,7 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
 
-        // 保留正分結果（包含低相關候補），讓前端 CategoryFilterModule 自動把低分候補收進「待定候補抽屜」
+        // 保留全部 25 筆正分結果（包含低相關候補），讓前端 CategoryFilterModule 自動把低分候補收進「待定候補抽屜」
         List<WebTree> qualifiedResults = new ArrayList<>();
         for (WebTree t : finalResults) {
             if (t.getScore() > 0.0) {
@@ -159,8 +157,8 @@ public class SearchEngine {
         if (qualifiedResults.isEmpty() && !finalResults.isEmpty()) {
             qualifiedResults = new ArrayList<>(finalResults);
         }
-        if (qualifiedResults.size() > 22) {
-            qualifiedResults = new ArrayList<>(qualifiedResults.subList(0, 22));
+        if (qualifiedResults.size() > 25) {
+            qualifiedResults = new ArrayList<>(qualifiedResults.subList(0, 25));
         }
 
         // 確保最終榜首一定繼承 AI 午夜策展人導讀與延伸關鍵詞
@@ -182,6 +180,20 @@ public class SearchEngine {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), qualifiedResults));
         }
         return qualifiedResults;
+    }
+
+    private void mergePagePreferHigherTavilyScore(Map<String, WebPage> mergedPages, WebPage incoming) {
+        if (incoming == null || incoming.getUrl() == null) return;
+        String key = canonicalUrlKey(incoming.getUrl());
+        WebPage existing = mergedPages.get(key);
+        if (existing == null) {
+            mergedPages.put(key, incoming);
+        } else if (incoming.getTavilyScore() > existing.getTavilyScore()) {
+            existing.setTavilyScore(incoming.getTavilyScore());
+            if ((existing.getSnippet() == null || existing.getSnippet().isEmpty()) && incoming.getSnippet() != null) {
+                existing.setSnippet(incoming.getSnippet());
+            }
+        }
     }
 
     public QueryExpander.DetectedQuery analyzeQuery(String rawQuery) {

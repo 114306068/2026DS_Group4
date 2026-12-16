@@ -8,11 +8,9 @@ import java.util.regex.Pattern;
 
 /**
  * 網頁節點資料與計分模型 (WebPage)：
- * 1. 核心恐怖詞標題權重 5 倍，不限制標題計算次數；
- * 2. 同一個詞（標題＋內文合計）計分最高只計算 6 次，不同詞可累加；
- * 3. 若某詞重複提到超過 20 次（> 20）整詞不予計分（除非是使用者輸入的關鍵詞）；
- * 4. 支援單一中文字片名（如「咒」「牠」）精準計分；
- * 5. 嚴格把關恐怖電影語境：必須具備實質恐怖／驚悚訊號（horrorScore > 0）與影視語境，杜絕非恐怖電影雜訊混入。
+ * 1. 核心恐怖詞標題權重 5 倍，單一關鍵詞（標題＋內文合計）最高只計算 6 次，超過 20 次整詞歸零；
+ * 2. 融合 Tavily 原生語意相關度分數 (tavilyScore)，確保使用外文片名的相關報導（如《The Golden Fork》）不會被純字面計分埋沒；
+ * 3. 封頂查詢詞標題命中次數（最多 1 次）並懲罰免洗網頁（內容農場搬運站、標籤聚合頁、SEO 模板灌水標題）。
  */
 public class WebPage {
 
@@ -21,6 +19,10 @@ public class WebPage {
     private static final Pattern HAS_CJK = Pattern.compile("[\\u4E00-\\u9FFF]");
     private static final Pattern GENERIC_GENRE_OVERVIEW_TITLE = Pattern.compile(
         "^(恐怖電影|恐怖片|鬼片|驚悚片|靈異電影|恐怖電影列表|恐怖片推薦|恐怖電影推薦|horror\\s*films?|horror\\s*movies?|list\\s+of\\s+horror\\s+films?)$",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern AGGREGATOR_URL_PATTERN = Pattern.compile(
+        "(/(tag|tags|category|categories|topic|topics|label|search|archive|archives)/|[?&](q|s|keyword|keywords|tag|search)=)",
         Pattern.CASE_INSENSITIVE
     );
     private static final java.util.Set<String> QUERY_STOPWORDS =
@@ -36,6 +38,14 @@ public class WebPage {
         "imdb.com", "rottentomatoes.com", "letterboxd.com", "wikipedia.org",
         "atmovies.com.tw", "movies.yahoo.com.tw", "vocus.cc", "themoviedb.org",
         "namu.wiki", "kinolights.com", "watcha.com", "douban.com"
+    );
+
+    private static final List<String> CONTENT_FARM_DOMAINS = List.of(
+        "kknews.cc", "read01.com", "iter01.com", "twgreatdaily.com", "daydaynews.cc",
+        "inf.news", "sohu.com", "163.com", "toutiao.com", "sina.com.cn",
+        "jendow.com.tw", "newton.com.tw", "twwiki.org", "baike.baidu.com",
+        "hudong.com", "xuehua.us", "peekme.cc", "coco01.net", "bomb01.com",
+        "buzzhand.com", "teepr.com", "360doc.com", "zhidao.baidu.com"
     );
 
     private static final List<String> PIRACY_SIGNALS = List.of(
@@ -58,6 +68,7 @@ public class WebPage {
     private String title;
     private String snippet;
     private String content;
+    private double tavilyScore;
     private double score;
 
     public WebPage(String url, String title, String snippet) {
@@ -65,6 +76,7 @@ public class WebPage {
         this.title = title != null ? title : "";
         this.snippet = snippet != null ? snippet : "";
         this.content = "";
+        this.tavilyScore = 0.0;
         this.score = 0.0;
     }
 
@@ -98,9 +110,11 @@ public class WebPage {
 
     public double computeScore(KeywordList keywordList, List<String> userQueryTerms) {
         String safeTitle = this.title != null ? this.title : "";
+        String safeSnippet = this.snippet != null ? this.snippet : "";
+        // 永遠保留 Tavily 萃取的高相關摘要 snippet，並合併爬蟲內文避免側邊欄雜訊或反爬蟲遺失主題詞
         String safeBody = (this.content != null && !this.content.isEmpty())
-            ? this.content
-            : (this.snippet != null ? this.snippet : "");
+            ? (safeSnippet + " " + this.content).trim()
+            : safeSnippet;
 
         double filmScore = 0.0;
         double filmTitleScore = 0.0;
@@ -123,12 +137,10 @@ public class WebPage {
 
             boolean isUserInputKeyword = isMatchingUserQueryTerm(kw.getName(), userQueryTerms);
 
-            // 某詞重複提到超過 20 次（> 20）不予計分（除非是使用者輸入的關鍵詞）
             if (rawTotalMatches > 20 && !isUserInputKeyword) {
                 continue;
             }
 
-            // 不限制標題的計算次數，但同一個詞（標題＋內文合計）計分最高只計算 6 次
             int effectiveTitleMatches = rawTitleMatches;
             int remainingCap = Math.max(0, 6 - effectiveTitleMatches);
             int effectiveBodyMatches = Math.min(rawBodyMatches, remainingCap);
@@ -163,10 +175,10 @@ public class WebPage {
                 int rawQBody = countKeyword(safeBody, term);
                 if (rawQTitle > 0 || rawQBody > 0) {
                     matchedDistinctTerms++;
-                    int qTitle = rawQTitle;
-                    int qBody = Math.min(rawQBody, Math.max(0, 6 - qTitle));
-                    // 大幅拉高「使用者輸入關鍵詞」權重（標題 +24.0、內文 +9.0），壓過只靠重複恐怖詞灌水的資訊站
-                    queryScore += (qTitle * 24.0 + qBody * 9.0);
+                    // 標題命中封頂 1 次、內文命中封頂 3 次，杜絕免洗站靠重複堆砌片名灌水
+                    int qTitle = Math.min(rawQTitle, 1);
+                    int qBody = Math.min(rawQBody, 3);
+                    queryScore += (qTitle * 18.0 + qBody * 7.0);
                 }
             }
         }
@@ -180,53 +192,59 @@ public class WebPage {
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
         double genericOverviewPenalty = computeGenericOverviewPenalty(safeTitle, userQueryTerms);
+        double spamPenalty = computeLowQualityAndSpamPenalty(safeTitle);
 
         boolean isVerifiedMovieDomain = domainAdjustment >= 10.0;
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 2.0;
 
-        // 泛用恐怖／電影背景詞只作為領域入場券，上限壓低至 16.0（防止大雜燴片單靠堆砌恐怖詞灌水）
+        // 泛用恐怖／電影背景詞只作為領域入場券，上限壓低至 16.0
         double cappedDomainPurity = Math.min(16.0, filmScore + horrorScore);
+
+        // 整合 Tavily 原生語意分數加成（最高 +34.0 分），讓真正高語意相關報導浮出水面
+        double tavilySemanticBonus = (hasSolidFilmContext || horrorScore > 0.0)
+            ? Math.min(34.0, Math.max(0.0, this.tavilyScore) * 38.0)
+            : 0.0;
 
         double topicRelevanceScore = 0.0;
         if (matchedDistinctTerms > 0) {
-            topicRelevanceScore = queryScore * 2.0;
-        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 3.0) {
+            topicRelevanceScore = queryScore * 1.5;
+        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 1.5) {
             int sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
             if (sharedRootHits > 0) {
-                topicRelevanceScore = 36.0 + Math.min(sharedRootHits, 3) * 8.0;
+                topicRelevanceScore = 30.0 + Math.min(sharedRootHits, 3) * 6.0;
             } else if (hasSolidFilmContext) {
-                // 未字面命中查詢詞時，背景純度上限再減半為 8.0，僅保留基礎候選資格交由 AI 審判
                 cappedDomainPurity = Math.min(8.0, cappedDomainPurity);
-                topicRelevanceScore = 18.0;
+                topicRelevanceScore = 16.0;
             }
         }
 
-        double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation;
+        double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation + tavilySemanticBonus;
+        double totalPenalties = negativeScore + genericOverviewPenalty + spamPenalty;
 
-        // 【第一層：純恐怖／驚悚電影主力層】具備實質核心恐怖語境 + 影視語境 + 主題關聯
+        // 【第一層：純恐怖／驚悚電影主力層】
         if (coreHorrorScore >= 1.5 && hasSolidFilmContext) {
             if (topicRelevanceScore > 0.0) {
-                double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty + 15.0;
+                double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + totalPenalties + 15.0;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
             } else if (userQueryTerms == null || userQueryTerms.isEmpty()) {
-                double total = cappedDomainPurity + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
+                double total = cappedDomainPurity + effectiveAuthorityBonus + totalPenalties;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
             }
         }
 
-        // 【第二層：次要驚悚／官方影視降級層】具備恐怖／驚悚訊號與明確影視語境
+        // 【第二層：次要驚悚／官方影視降級層】
         boolean hasTitleCinemaOrHorrorSignal = filmTitleScore > 0.0 || horrorTitleScore > 0.0 || isVerifiedMovieDomain;
         if (topicRelevanceScore > 0.0 && hasTitleCinemaOrHorrorSignal && hasSolidFilmContext && horrorScore > 0.0) {
-            double tier2Total = (cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.9) + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
+            double tier2Total = (cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.9) + effectiveAuthorityBonus + totalPenalties;
             this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
             return this.score;
         }
 
-        // 【第三層：通用影視／恐怖語意候選保留層】壓低純背景分（上限 22 分），避免無關資訊站擠進前排，專供 AI 語意篩選
+        // 【第三層：通用影視／恐怖語意候選保留層】
         if (filmScore > 0.0 || horrorScore > 0.0) {
-            double baseCandidateScore = 16.0 + Math.min(8.0, cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.4) + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
+            double baseCandidateScore = 14.0 + Math.min(8.0, cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.4) + effectiveAuthorityBonus + totalPenalties;
             this.score = Math.max(0.0, Math.round(baseCandidateScore * 10.0) / 10.0);
             return this.score;
         }
@@ -236,9 +254,35 @@ public class WebPage {
     }
 
     /**
-     * 偵測「泛用類型總覽條目」（例如標題主體僅寫「恐怖電影 - 維基百科」且完全不包含使用者輸入的主題詞），
-     * 避免這種萬能字典頁因為內文包山包海而每個搜尋都拿 87 分霸榜。
+     * 懲罰「免洗網頁」：包含內容農場搬運站、標籤/搜尋聚合列表頁、以及 SEO 關鍵字模板拼接標題。
      */
+    private double computeLowQualityAndSpamPenalty(String safeTitle) {
+        String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
+        String lowerTitle = safeTitle != null ? safeTitle.toLowerCase() : "";
+        double penalty = 0.0;
+
+        // 1. 內容農場與自動搬運百科網域
+        for (String farm : CONTENT_FARM_DOMAINS) {
+            if (lowerUrl.contains(farm)) {
+                penalty -= 36.0;
+                break;
+            }
+        }
+
+        // 2. 標籤/分類/站內搜尋結果列表頁（非單篇內容，而是無關片單大雜燴）
+        if (AGGREGATOR_URL_PATTERN.matcher(lowerUrl).find()) {
+            penalty -= 34.0;
+        }
+
+        // 3. SEO 模板拼接標題（例如：「《XX》線上看_劇情介紹_演員表_完整版」或分隔符高達 4 段以上）
+        String[] segments = lowerTitle.split("\\s*[_|｜\\-–—]\\s*");
+        if (segments.length >= 4 && lowerTitle.matches(".*(線上看|劇情介紹|演員表|完整版|高清|百度百科|中文百科).*")) {
+            penalty -= 30.0;
+        }
+
+        return penalty;
+    }
+
     private double computeGenericOverviewPenalty(String safeTitle, List<String> userQueryTerms) {
         if (safeTitle == null || safeTitle.isBlank() || userQueryTerms == null || userQueryTerms.isEmpty()) {
             return 0.0;
@@ -440,6 +484,8 @@ public class WebPage {
     public void setSnippet(String snippet) { this.snippet = snippet; }
     public String getContent() { return content; }
     public void setContent(String content) { this.content = content; }
+    public double getTavilyScore() { return tavilyScore; }
+    public void setTavilyScore(double tavilyScore) { this.tavilyScore = tavilyScore; }
     public double getScore() { return score; }
     public void setScore(double score) { this.score = score; }
 }

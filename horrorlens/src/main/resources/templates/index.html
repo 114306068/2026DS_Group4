@@ -1183,9 +1183,10 @@
             function isLowRelevanceCard(card) {
                 const ruleScore = parseFloat(card.dataset.score || '0');
                 const aiScore = parseInt(card.dataset.aiscore || '-1', 10);
-                if (aiScore >= 0 && aiScore <= 4) return true;
-                if (ruleScore <= 36.0 && aiScore < 6) return true;
-                return false;
+                if (aiScore >= 0) {
+                    return aiScore <= 4;
+                }
+                return ruleScore <= 38.0;
             }
 
             function toggleLowRelevance() {
@@ -1237,7 +1238,6 @@
                     else highCards.push(c);
                 });
 
-                // 若至少有 1 卷高關聯結果，才把低關聯結果收進底部待定區；若全數皆低則直接展示避免空白
                 if (highCards.length > 0 && pendingCards.length > 0) {
                     cards = highCards;
                     lowRelevanceCards = pendingCards;
@@ -1506,9 +1506,7 @@
             function init() {
                 const input = document.getElementById('searchInput');
                 if (!input) return;
-                // 1. 頁面載入若已帶有敏感查詢字詞，立即顯示關懷橫幅
                 evaluate(input.value);
-                // 2. 使用者打字輸入當下即温和提示，不阻斷送出搜尋
                 input.addEventListener('input', () => evaluate(input.value));
             }
 
