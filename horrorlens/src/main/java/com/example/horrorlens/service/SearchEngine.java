@@ -157,8 +157,8 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
 
-        // 6. 嚴格品質過濾與自動補位：若 AI 已啟用則信任 AI 淘汰結果（僅過濾 score < 24）；若無 AI 則過濾 score < 32
-        double minThreshold = aiReranker.isAiActive() ? 24.0 : 32.0;
+        // 6. 嚴格品質過濾與自動補位：AI 啟用時嚴格信任 AI 控管結果（僅過濾 score < 18）；純規則模式則提高至 score >= 36 過濾大雜燴
+        double minThreshold = aiReranker.isAiActive() ? 18.0 : 36.0;
         List<WebTree> qualifiedResults = new ArrayList<>();
         for (WebTree t : finalResults) {
             if (t.getScore() >= minThreshold) {
@@ -310,7 +310,12 @@ public class SearchEngine {
 
     private String canonicalUrlKey(String url) {
         if (url == null) return "";
-        return url.trim().toLowerCase()
+        String decoded = url;
+        try {
+            decoded = java.net.URLDecoder.decode(url, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
+        }
+        return decoded.trim().toLowerCase()
             .replaceFirst("^https?://(www\\.)?", "")
             .replaceFirst("/(zh-tw|zh-hant|zh-hans|zh-hk|zh-cn)/", "/")
             .replaceFirst("/amp/?$", "")

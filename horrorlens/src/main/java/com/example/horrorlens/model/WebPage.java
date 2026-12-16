@@ -19,6 +19,10 @@ public class WebPage {
     private static final Map<String, Pattern> WORD_PATTERNS = new ConcurrentHashMap<>();
     private static final Pattern HAS_LATIN = Pattern.compile("[A-Za-z0-9]");
     private static final Pattern HAS_CJK = Pattern.compile("[\\u4E00-\\u9FFF]");
+    private static final Pattern GENERIC_GENRE_OVERVIEW_TITLE = Pattern.compile(
+        "^(恐怖電影|恐怖片|鬼片|驚悚片|靈異電影|恐怖電影列表|恐怖片推薦|恐怖電影推薦|horror\\s*films?|horror\\s*movies?|list\\s+of\\s+horror\\s+films?)$",
+        Pattern.CASE_INSENSITIVE
+    );
     private static final java.util.Set<String> QUERY_STOPWORDS =
         java.util.Set.of("the", "and", "for", "with", "from", "movie", "film", "horror");
 
@@ -161,7 +165,8 @@ public class WebPage {
                     matchedDistinctTerms++;
                     int qTitle = rawQTitle;
                     int qBody = Math.min(rawQBody, Math.max(0, 6 - qTitle));
-                    queryScore += (qTitle * 10.0 + qBody * 4.5);
+                    // 大幅拉高「使用者輸入關鍵詞」權重（標題 +24.0、內文 +9.0），壓過只靠重複恐怖詞灌水的資訊站
+                    queryScore += (qTitle * 24.0 + qBody * 9.0);
                 }
             }
         }
@@ -174,22 +179,25 @@ public class WebPage {
 
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
+        double genericOverviewPenalty = computeGenericOverviewPenalty(safeTitle, userQueryTerms);
 
         boolean isVerifiedMovieDomain = domainAdjustment >= 10.0;
         boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 2.0;
 
-        double cappedDomainPurity = Math.min(32.0, filmScore + horrorScore);
+        // 泛用恐怖／電影背景詞只作為領域入場券，上限壓低至 16.0（防止大雜燴片單靠堆砌恐怖詞灌水）
+        double cappedDomainPurity = Math.min(16.0, filmScore + horrorScore);
 
         double topicRelevanceScore = 0.0;
         if (matchedDistinctTerms > 0) {
-            topicRelevanceScore = queryScore * 1.65;
+            topicRelevanceScore = queryScore * 2.0;
         } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 3.0) {
             int sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
             if (sharedRootHits > 0) {
-                topicRelevanceScore = 34.0 + Math.min(sharedRootHits, 3) * 6.0;
+                topicRelevanceScore = 36.0 + Math.min(sharedRootHits, 3) * 8.0;
             } else if (hasSolidFilmContext) {
-                // 處理「英文原名報導尚未出現中文譯名（如《The Golden Fork》對應「叉子」）」的高純度恐怖／驚悚電影報導，放行交由 AI 語意對齊
-                topicRelevanceScore = 26.0;
+                // 未字面命中查詢詞時，背景純度上限再減半為 8.0，僅保留基礎候選資格交由 AI 審判
+                cappedDomainPurity = Math.min(8.0, cappedDomainPurity);
+                topicRelevanceScore = 18.0;
             }
         }
 
@@ -198,11 +206,11 @@ public class WebPage {
         // 【第一層：純恐怖／驚悚電影主力層】具備實質核心恐怖語境 + 影視語境 + 主題關聯
         if (coreHorrorScore >= 1.5 && hasSolidFilmContext) {
             if (topicRelevanceScore > 0.0) {
-                double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + 15.0;
+                double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty + 15.0;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
             } else if (userQueryTerms == null || userQueryTerms.isEmpty()) {
-                double total = cappedDomainPurity + effectiveAuthorityBonus + negativeScore;
+                double total = cappedDomainPurity + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
             }
@@ -211,21 +219,39 @@ public class WebPage {
         // 【第二層：次要驚悚／官方影視降級層】具備恐怖／驚悚訊號與明確影視語境
         boolean hasTitleCinemaOrHorrorSignal = filmTitleScore > 0.0 || horrorTitleScore > 0.0 || isVerifiedMovieDomain;
         if (topicRelevanceScore > 0.0 && hasTitleCinemaOrHorrorSignal && hasSolidFilmContext && horrorScore > 0.0) {
-            double tier2Total = (cappedDomainPurity * 0.6) + (topicRelevanceScore * 0.85) + effectiveAuthorityBonus + negativeScore;
+            double tier2Total = (cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.9) + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
             this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
             return this.score;
         }
 
-        // 【第三層：通用影視／恐怖語意候選保留層（不寫死任何網域）】
-        // 凡通過 Tavily 恐怖電影召回、非盜版網站，且具備任何電影或恐怖語境訊號者，保留基礎分進入 AI 語意評審
+        // 【第三層：通用影視／恐怖語意候選保留層】壓低純背景分（上限 22 分），避免無關資訊站擠進前排，專供 AI 語意篩選
         if (filmScore > 0.0 || horrorScore > 0.0) {
-            double baseCandidateScore = 26.0 + (cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.5) + effectiveAuthorityBonus + negativeScore;
+            double baseCandidateScore = 16.0 + Math.min(8.0, cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.4) + effectiveAuthorityBonus + negativeScore + genericOverviewPenalty;
             this.score = Math.max(0.0, Math.round(baseCandidateScore * 10.0) / 10.0);
             return this.score;
         }
 
         this.score = 0.0;
         return 0.0;
+    }
+
+    /**
+     * 偵測「泛用類型總覽條目」（例如標題主體僅寫「恐怖電影 - 維基百科」且完全不包含使用者輸入的主題詞），
+     * 避免這種萬能字典頁因為內文包山包海而每個搜尋都拿 87 分霸榜。
+     */
+    private double computeGenericOverviewPenalty(String safeTitle, List<String> userQueryTerms) {
+        if (safeTitle == null || safeTitle.isBlank() || userQueryTerms == null || userQueryTerms.isEmpty()) {
+            return 0.0;
+        }
+        String coreTitle = safeTitle.split("\\s*[-–—|｜]\\s*")[0].trim();
+        if (!GENERIC_GENRE_OVERVIEW_TITLE.matcher(coreTitle).matches()) {
+            return 0.0;
+        }
+        boolean titleContainsUserTopic = userQueryTerms.stream()
+            .filter(this::isMeaningfulTerm)
+            .anyMatch(term -> countKeyword(coreTitle, term) > 0);
+
+        return titleContainsUserTopic ? 0.0 : -55.0;
     }
 
     private boolean isMatchingUserQueryTerm(String kwName, List<String> userQueryTerms) {
