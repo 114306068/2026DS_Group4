@@ -83,15 +83,18 @@ public class RelativeKeywordExtractor {
             return List.of();
         }
 
+        // 1. 建立排除清單（停用字 + 使用者自己查的詞）
         Set<String> excludedTokens = buildExcludedSet(rawQuery);
         Map<String, Integer> frequencyMap = new HashMap<>();
 
+        // 2. 只看前幾名主網頁，累加每個候選詞的分數
         int inspectLimit = Math.min(TOP_TREES_ANALYZED, rankedTrees.size());
         for (int i = 0; i < inspectLimit; i++) {
             WebPage page = rankedTrees.get(i).getRoot().getPage();
             accumulatePageKeywords(page, excludedTokens, frequencyMap);
         }
 
+        // 3. 取分數最高的前 limit 個，4. 組成可以直接點擊搜尋的字串
         List<String> topEntities = rankTopEntities(frequencyMap, limit);
         return formatAsSearchQueries(topEntities, rawQuery);
     }
@@ -180,6 +183,9 @@ public class RelativeKeywordExtractor {
     /**
      * 取累計分數 &ge; 2 的候選詞，依分數由高到低取前 limit 個。
      * 分數相同時的先後順序不固定（HashMap 沒有順序）。
+     *
+     * <p>排序用 Stream.sorted（內部是 TimSort，O(n log n)）。候選詞通常只有幾十個，
+     * 全部排序後取前 limit 個即可，成本可以忽略。
      */
     private List<String> rankTopEntities(Map<String, Integer> freqMap, int limit) {
         return freqMap.entrySet().stream()
