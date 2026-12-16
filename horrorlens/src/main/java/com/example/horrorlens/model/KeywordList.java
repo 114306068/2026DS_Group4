@@ -118,6 +118,43 @@ public class KeywordList {
             add(new Keyword(w, 1.5, Keyword.Category.HORROR));
         }
 
+        // 2.1 其他語系補充（越南、土耳其、阿拉伯、印地、希伯來、希臘、烏克蘭、波斯、他加祿、葡萄牙、義大利、波蘭、荷蘭）
+        //     沒有這些詞時，這些語言的恐怖片網頁會因為「沒有影視或恐怖字眼」被 WebPage 判為 0 分而消失。
+        //     權重與上面相同：影視詞 1.0、恐怖詞 1.5。
+        String[] moreFilmWords = {
+            "phim", "đạo diễn", "điện ảnh",               // 越南文
+            "sinema", "yönetmen", "fragman",               // 土耳其文
+            "فيلم", "أفلام", "سينما",                      // 阿拉伯文
+            "फ़िल्म", "फिल्म", "निर्देशक",                   // 印地文
+            "סרט", "במאי", "קולנוע",                       // 希伯來文
+            "ταινία", "σκηνοθέτης", "κινηματογράφος",      // 希臘文
+            "фільм", "режисер", "кіно",                    // 烏克蘭文
+            "فیلم", "کارگردان", "سینما",                   // 波斯文
+            "pelikula", "direktor",                        // 他加祿文
+            "filme", "diretor", "regista", "pellicola",    // 葡萄牙文、義大利文
+            "reżyser", "kino", "regisseur", "speelfilm"    // 波蘭文、荷蘭文
+        };
+        for (String w : moreFilmWords) {
+            add(new Keyword(w, 1.0, Keyword.Category.FILM));
+        }
+        String[] moreHorrorWords = {
+            "kinh dị", "ma quỷ", "rùng rợn",               // 越南文
+            "korku", "gerilim",                            // 土耳其文
+            "رعب", "مرعب",                                 // 阿拉伯文
+            "हॉरर", "डरावनी", "भूत",                         // 印地文
+            "אימה",                                        // 希伯來文
+            "τρόμου", "τρόμος",                            // 希臘文
+            "жахів", "жахи",                               // 烏克蘭文
+            "ترسناک", "وحشت",                              // 波斯文
+            "katatakutan", "multo",                        // 他加祿文
+            "orrore", "grozy",                             // 義大利文、波蘭文
+            // 德文、荷蘭文常把「恐怖片」寫成一個字，整字比對時 "horror" 不會命中 "horrorfilm"，所以另外列出
+            "horrorfilm", "gruselfilm", "griezelfilm"
+        };
+        for (String w : moreHorrorWords) {
+            add(new Keyword(w, 1.5, Keyword.Category.HORROR));
+        }
+
         // 2.5 Tier-2 弱驚悚／災難／生存延伸詞 (基礎權重極低 0.35，僅作為第二層次要加分，不會單獨觸發第一層純恐怖加權)
         String[] secondaryHorrorSignals = {
             "災難", "生存", "精神", "感染", "末日", "異變", "失蹤", "目擊", "禁忌傳說", "推薦"

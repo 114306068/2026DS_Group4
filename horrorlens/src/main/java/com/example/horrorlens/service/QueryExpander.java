@@ -99,7 +99,13 @@ public class QueryExpander {
         Map.entry(Language.RUSSIAN,    "Русский"),
         Map.entry(Language.PORTUGUESE, "Português"),
         Map.entry(Language.TURKISH,    "Türkçe"),
-        Map.entry(Language.ARABIC,     "العربية")
+        Map.entry(Language.ARABIC,     "العربية"),
+        // 以下語言只靠文字系統判斷（不載入 Lingua 模型），見 detectUniqueScript
+        Map.entry(Language.HINDI,      "हिन्दी"),
+        Map.entry(Language.HEBREW,     "עברית"),
+        Map.entry(Language.GREEK,      "Ελληνικά"),
+        Map.entry(Language.UKRAINIAN,  "Українська"),
+        Map.entry(Language.PERSIAN,    "فارسی")
     );
 
 
@@ -122,7 +128,12 @@ public class QueryExpander {
         Map.entry(Language.RUSSIAN,    "фильм ужасов"),
         Map.entry(Language.PORTUGUESE, "filme de terror"),
         Map.entry(Language.TURKISH,    "korku filmi"),
-        Map.entry(Language.ARABIC,     "فيلم رعب")
+        Map.entry(Language.ARABIC,     "فيلم رعب"),
+        Map.entry(Language.HINDI,      "हॉरर फ़िल्म"),
+        Map.entry(Language.HEBREW,     "סרט אימה"),
+        Map.entry(Language.GREEK,      "ταινία τρόμου"),
+        Map.entry(Language.UKRAINIAN,  "фільм жахів"),
+        Map.entry(Language.PERSIAN,    "فیلم ترسناک")
     );
 
 
@@ -144,7 +155,12 @@ public class QueryExpander {
         Map.entry(Language.RUSSIAN,    "фильм"),
         Map.entry(Language.PORTUGUESE, "filme"),
         Map.entry(Language.TURKISH,    "film"),
-        Map.entry(Language.ARABIC,     "فيلم")
+        Map.entry(Language.ARABIC,     "فيلم"),
+        Map.entry(Language.HINDI,      "फ़िल्म"),
+        Map.entry(Language.HEBREW,     "סרט"),
+        Map.entry(Language.GREEK,      "ταινία"),
+        Map.entry(Language.UKRAINIAN,  "фільм"),
+        Map.entry(Language.PERSIAN,    "فیلم")
     );
 
     // @PostConstruct 讓 Spring 啟動時自動載入語言模型（只建一次，重複使用）
@@ -349,6 +365,10 @@ public class QueryExpander {
     }
 
     // 透過字元的 Unicode 編碼區段，零延遲辨識具有「排他性文字系統」的語言
+    // 涵蓋：韓文、日文假名、泰文、天城文（印地文）、希伯來文、希臘文、西里爾字母（俄文 / 烏克蘭文）、阿拉伯字母（阿拉伯文 / 波斯文）
+    // - 西里爾字母：出現烏克蘭文特有字母 і ї є ґ 就判為烏克蘭文，否則俄文
+    // - 阿拉伯字母：出現波斯文特有字母 پ چ ژ گ ک ی 就判為波斯文，否則阿拉伯文
+    // 印地、希伯來、希臘、烏克蘭、波斯文沒有載入 Lingua 模型，只靠這裡判斷，省記憶體
     private Language detectUniqueScript(String text) {
         for (int i = 0; i < text.length(); i++) {
             Character.UnicodeBlock block = Character.UnicodeBlock.of(text.charAt(i));
@@ -366,13 +386,25 @@ public class QueryExpander {
             if (block == Character.UnicodeBlock.THAI) {
                 return Language.THAI;
             }
-            // 西里爾字母（俄文等）
-            if (block == Character.UnicodeBlock.CYRILLIC) {
-                return Language.RUSSIAN;
+            // 天城文（印地文）
+            if (block == Character.UnicodeBlock.DEVANAGARI) {
+                return Language.HINDI;
             }
-            // 阿拉伯字母
+            // 希伯來字母
+            if (block == Character.UnicodeBlock.HEBREW) {
+                return Language.HEBREW;
+            }
+            // 希臘字母
+            if (block == Character.UnicodeBlock.GREEK) {
+                return Language.GREEK;
+            }
+            // 西里爾字母：有烏克蘭文特有字母時判為烏克蘭文，否則俄文
+            if (block == Character.UnicodeBlock.CYRILLIC) {
+                return text.matches(".*[іїєґІЇЄҐ].*") ? Language.UKRAINIAN : Language.RUSSIAN;
+            }
+            // 阿拉伯字母：有波斯文特有字母時判為波斯文，否則阿拉伯文
             if (block == Character.UnicodeBlock.ARABIC) {
-                return Language.ARABIC;
+                return text.matches(".*[پچژگکی].*") ? Language.PERSIAN : Language.ARABIC;
             }
         }
         return null;
@@ -391,6 +423,14 @@ public class QueryExpander {
             || lower.contains("horor")
             || lower.contains("terror")
             || lower.contains("horreur")
+            || lower.contains("kinh dị")
+            || lower.contains("korku")
+            || lower.contains("رعب")
+            || lower.contains("ترسناک")
+            || lower.contains("हॉरर")
+            || lower.contains("אימה")
+            || lower.contains("τρόμου")
+            || lower.contains("жахів")
             || lower.contains("線上看")
             || lower.contains("哪裡看")
             || lower.contains("串流")
@@ -416,9 +456,10 @@ public class QueryExpander {
         }
         // 2. 符號清理：
         // - 先把「不是夾在兩個英文字母中間的連字號 -」轉成空白（保留像 Spider-Man 或 Ju-on 這種複合片名的連字號，但移除搜尋排除語法 -xxx）
-        // - 再把所有非各國文字（\p{L}）、非數字（\p{N}）、非空白與連字號的特殊符號替換成空白
+        // - 再把所有非各國文字（\p{L}）、非附加符號（\p{M}）、非數字（\p{N}）、非空白與連字號的特殊符號替換成空白
+        //   \p{M} 是泰文母音、印地文母音記號、阿拉伯文標音符號等「附加在字上的符號」，少了它們字會被拆壞
         String cleaned = trimmed.replaceAll("(?<![A-Za-z])-|-(?![A-Za-z])", " ")
-                                .replaceAll("[^\\p{L}\\p{N}\\s-]", " ")
+                                .replaceAll("[^\\p{L}\\p{M}\\p{N}\\s-]", " ")
                                 .trim()
                                 .replaceAll("\\s+", " ");
         // 3. 限制最大長度為 50 個字元，防止超長貼文塞爆搜尋 API

@@ -260,6 +260,8 @@ public class WebPage {
      *       <li>第一層 純恐怖主力：核心恐怖分 ≥ 1.5、有影視語境、和查詢相關 → 全額 + 15；</li>
      *       <li>第二層 次要驚悚：和查詢相關、標題或網域有影視訊號、有恐怖分 → 背景分打 5 折、主題分打 9 折；</li>
      *       <li>第三層 候選保留：只要有影視或恐怖字眼 → 基礎 14 分，其他項目權重較低；</li>
+     *       <li>第四層 跨語系保底：沒有任何關鍵字，但直接提到查詢詞且 Tavily 相關度 &ge; 0.5 → 基礎 10 分的低分候補
+     *           （讓關鍵字庫沒有收錄的語言也查得到東西）；</li>
      *       <li>都不符合 → 0 分。</li>
      *     </ul>
      *   </li>
@@ -482,9 +484,21 @@ public class WebPage {
         }
 
 
-        // 完全無關的網頁（既無電影詞也無恐怖詞），直接給 0 分
+        // 【第四層：跨語系保底層】
+        //   條件：網頁完全沒有關鍵字庫裡的影視或恐怖字眼，但「有直接提到使用者的查詢詞」，
+        //         而且 Tavily 判斷相關度 >= 0.5
+        //   用途：關鍵字庫不可能涵蓋所有語言。使用者用冷門語言查詢時，Tavily 搜的是「查詢 + 該語言的恐怖電影」，
+        //         回來的網頁多半相關，只是我們的關鍵字庫認不得那個語言，不能因此直接給 0 分。
+        //   分數刻意壓低：基礎 10 分 + 主題分 3 成 + Tavily 語意分 3 成 + 網域與扣分，一般最高約 38 分，
+        //         會進前端的「待定檔案」區；開啟 AI 時，若 Claude 判定高度相關，乘上倍數後可以回到主列表。
+        if (matchedDistinctTerms > 0 && this.tavilyScore >= 0.5) {
+            double crossLangTavily = Math.min(34.0, this.tavilyScore * 38.0) * 0.3;
+            double fallbackScore = 10.0 + (topicRelevanceScore * 0.3) + crossLangTavily + domainAdjustment + totalPenalties;
+            this.score = Math.max(0.0, Math.round(fallbackScore * 10.0) / 10.0);
+            return this.score;
+        }
 
-        // 完全沒有影視或恐怖字眼：0 分（會被 Ranker 過濾掉）
+        // 完全沒有影視或恐怖字眼，也不符合跨語系保底條件：0 分（會被 Ranker 過濾掉）
         this.score = 0.0;
         return 0.0;
     }
