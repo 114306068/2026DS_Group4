@@ -64,7 +64,7 @@ public class AiReranker {
     /** AI 結果快取最多存幾筆 */
     private static final int CACHE_MAX_ENTRIES = 128;
     /** 呼叫 Claude API 的逾時時間 */
-    private static final Duration API_TIMEOUT = Duration.ofSeconds(18);
+    private static final Duration API_TIMEOUT = Duration.ofSeconds(30);
 
     /** 是否啟用 AI（設定檔 anthropic.enabled，預設 true） */
     @Value("${anthropic.enabled:true}")
