@@ -20,16 +20,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 搜尋引擎核心協調模組 (SearchEngine)：
- * 1. 使用極速 basic 模式完整取回所有主網頁，確保結果數量不縮水；
- * 2. 針對每個主網頁所屬網域，透過同站索引 (site:host) 與 DOM 雙軌提取該網站內部的真實延伸文章，
- *    並交由 WebTree 的 PriorityQueue 選出分數最高的 2 篇作為子網頁。
+ * 搜尋引擎核心協調模組 (SearchEngine — Façade 外觀模式)：
+ * 1. 嚴格對齊「關鍵詞 + 恐怖電影」與「關鍵詞 + 恐怖片」精準恐怖語境召回（不再補發寬泛的「關鍵詞 + 電影」以免混入無關雜訊）；
+ * 2. 平行抓取主網頁 DOM、建構 WebTree 並以 PriorityQueue 篩選前 2 名同站延伸子網頁；
+ * 3. 完整串接 AiReranker 進行 Claude AI 語意重排、離題淘汰與後方合格結果自動遞補。
  */
 @Service
 public class SearchEngine {
 
-    private static final double MIN_SATISFACTORY_SCORE = 35.0;
+    /** 平行抓取所有主網頁 DOM 的整體截止時間（毫秒） */
     private static final long CRAWL_DEADLINE_MS = 1200L;
+    /** 搜尋結果 LRU 快取存活時間：15 分鐘 */
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
     private record CachedSearch(long timestamp, List<WebTree> results) {}
@@ -82,7 +83,8 @@ public class SearchEngine {
             return List.of();
         }
 
-        String cacheKey = rawQuery.trim().toLowerCase();
+        // 1. 快取檢查（僅在使用系統預設金鑰時啟用；若 AI 狀態剛切換則不誤用舊無 AI 快取）
+        String cacheKey = rawQuery.trim().toLowerCase() + "|ai:" + aiReranker.isAiActive();
         boolean usingDefaultKey = (customApiKey == null || customApiKey.trim().isEmpty());
         if (usingDefaultKey) {
             CachedSearch cached = searchCache.get(cacheKey);
@@ -91,6 +93,7 @@ public class SearchEngine {
             }
         }
 
+        // 2. 語系辨識與精準恐怖查詢擴充
         QueryExpander.DetectedQuery detected = queryExpander.detectAndExpand(rawQuery);
         if (detected.expandedQuery() == null || detected.expandedQuery().isEmpty()) {
             return List.of();
@@ -99,22 +102,25 @@ public class SearchEngine {
         List<String> scoringTerms = queryExpander.extractScoringTerms(rawQuery);
         boolean isEnglishInput = "EN".equals(detected.langCode()) || "EN/ZH".equals(detected.langCode());
 
+        // 3. 精準恐怖語境並行召回（嚴格鎖定恐怖電影語境，不發散抓取無關一般影片）
         Map<String, WebPage> mergedPages = new LinkedHashMap<>();
 
         if (detected.zhCompanionQuery() != null && !detected.zhCompanionQuery().isEmpty()) {
+            // 路線 A：英文片名輸入 -> 並行發出「中文恐怖電影（12筆）」與「英文 horror movie（8筆）」
             CompletableFuture<List<WebPage>> zhFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.zhCompanionQuery(), 10, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.zhCompanionQuery(), 12, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> enFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 6, customApiKey), crawlerPool
+                () -> tavilyQuery.query(detected.expandedQuery(), 8, customApiKey), crawlerPool
             );
 
             for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
             for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else if (detected.horrorShortQuery() != null && !detected.horrorShortQuery().isEmpty()) {
-            // 中文輸入並行發出「恐怖電影 關鍵詞」與「關鍵詞 恐怖片」雙路互補召回（如「恐怖電影 髮廊」+「髮廊 恐怖片」）
+            // 路線 B：中文關鍵詞輸入 -> 並行發出「關鍵詞 恐怖電影（15筆）」與「關鍵詞 恐怖片（10筆）」
+            String exactOrderHorrorMovie = rawQuery.trim() + " 恐怖電影";
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
-                () -> tavilyQuery.query(detected.expandedQuery(), 15, customApiKey), crawlerPool
+                () -> tavilyQuery.query(exactOrderHorrorMovie, 15, customApiKey), crawlerPool
             );
             CompletableFuture<List<WebPage>> shortFuture = CompletableFuture.supplyAsync(
                 () -> tavilyQuery.query(detected.horrorShortQuery(), 10, customApiKey), crawlerPool
@@ -123,36 +129,20 @@ public class SearchEngine {
             for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
             for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else {
+            // 路線 C：其他語系（韓、日、泰、印尼等）-> 單路取回 20 筆精準恐怖電影資料
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         }
 
+        // 4. 平行建樹與規則權重排序（已自動過濾 score == 0 的非恐怖無關網頁）
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
-        // 只要合格候選池少於 15 筆，自動補發第三路「核心詞 + 電影」擴充召回池（確保標題含關鍵字的網頁全數納入排序）
-        boolean needsFallback = ranked.size() < 15 || ranked.get(0).getScore() < MIN_SATISFACTORY_SCORE;
-        if (needsFallback && detected.movieFallbackQuery() != null && !detected.movieFallbackQuery().isEmpty()) {
-            List<WebPage> fallbackPages = tavilyQuery.query(detected.movieFallbackQuery(), 15, customApiKey);
-            List<WebPage> newlyAddedPages = new ArrayList<>();
-            for (WebPage p : fallbackPages) {
-                if (mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p) == null) {
-                    newlyAddedPages.add(p);
-                }
-            }
-            if (!newlyAddedPages.isEmpty()) {
-                List<WebTree> mergedTrees = new ArrayList<>(trees);
-                mergedTrees.addAll(buildWebTreesParallel(newlyAddedPages, scoringTerms, isEnglishInput));
-                ranked = ranker.rank(mergedTrees);
-            }
+        if (ranked.size() > 25) {
+            ranked = new ArrayList<>(ranked.subList(0, 25));
         }
 
-        // 保留最多 30 筆候選交給排序與補位管線
-        if (ranked.size() > 30) {
-            ranked = new ArrayList<>(ranked.subList(0, 30));
-        }
-
-        // 「同站子網頁抓取 (site:host)」與「Claude AI 語意重排與離題淘汰」並行執行
+        // 5. 並行執行「同站子網頁抓取 (site:host)」與「Claude AI 語意重排與離題淘汰」
         final List<WebTree> candidatePool = ranked;
         CompletableFuture<Void> subPagesFuture = CompletableFuture.runAsync(
             () -> attachSameSiteSubPages(candidatePool, rawQuery, customApiKey, isEnglishInput), crawlerPool
@@ -167,10 +157,10 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
 
-        // 嚴出與補位：剔除分數過低（< 22.0）的邊緣雜訊，並將後方合格結果自動遞補上來（最多呈現 20 筆精選）
+        // 6. 嚴格品質過濾與自動補位：剔除恐怖指數過低（< 30.0）的邊緣頁面，由後方合格結果自動遞補
         List<WebTree> qualifiedResults = new ArrayList<>();
         for (WebTree t : finalResults) {
-            if (t.getScore() >= 22.0) {
+            if (t.getScore() >= 30.0) {
                 qualifiedResults.add(t);
             }
         }
@@ -181,6 +171,7 @@ public class SearchEngine {
             qualifiedResults = qualifiedResults.subList(0, 20);
         }
 
+        // 7. 寫入 LRU 快取並回傳
         if (usingDefaultKey && !qualifiedResults.isEmpty()) {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), qualifiedResults));
         }
@@ -205,7 +196,6 @@ public class SearchEngine {
                     rootPage.setSnippet(cleanSnippetText(rootPage.getSnippet()));
                 }
 
-                // 嘗試快速抓取主網頁 DOM 補全內文與站內超連結（逾時壓縮至 750ms 避免慢站拖累整體速度）
                 Document rootDoc = htmlHandler.fetch(rootPage.getUrl(), 750);
                 List<HTMLHandler.LinkItem> domLinks = List.of();
                 if (rootDoc != null) {
@@ -227,7 +217,6 @@ public class SearchEngine {
                     rootPage.applyChineseAffinityBoost();
                 }
 
-                // 若 DOM 直接抓到站內超連結，先計分並交由 PriorityQueue 排序
                 if (tree.getScore() > 0 && !domLinks.isEmpty()) {
                     List<WebNode> candidateNodes = new ArrayList<>();
                     for (HTMLHandler.LinkItem item : domLinks) {
@@ -266,10 +255,6 @@ public class SearchEngine {
         return results;
     }
 
-    /**
-     * 針對 DOM 遭防火牆擋掉的主網頁，直接透過 Tavily 查詢該主網頁同一網域 (site:host) 內部的真實文章，
-     * 保證子網頁 100% 來自該網站內部，且具備完整標題與摘要供 PriorityQueue 排序。
-     */
     private void attachSameSiteSubPages(
         List<WebTree> trees, String rawQuery, String customApiKey, boolean preferChineseOnEnglishQuery
     ) {
@@ -322,17 +307,13 @@ public class SearchEngine {
         }
     }
 
-    /**
-     * 正規化網址去除重複頁面（合併 /amp、/zh-tw/、/zh-hant/ 與尾部斜線等同一篇文章的多重網址）
-     */
     private String canonicalUrlKey(String url) {
         if (url == null) return "";
-        String norm = url.trim().toLowerCase()
+        return url.trim().toLowerCase()
             .replaceFirst("^https?://(www\\.)?", "")
             .replaceFirst("/(zh-tw|zh-hant|zh-hans|zh-hk|zh-cn)/", "/")
             .replaceFirst("/amp/?$", "")
             .replaceFirst("/+$", "");
-        return norm;
     }
 
     private WebTree buildFallbackTree(WebPage page, List<String> scoringTerms, boolean preferChineseOnEnglishQuery) {
@@ -350,10 +331,6 @@ public class SearchEngine {
         return fallback;
     }
 
-    /**
-     * 若社群平台（IG / Threads / X）把整篇千字貼文塞進 title，將溢出文字轉移回 snippet 內文計分，
-     * 並把 title 精簡為 68 字以內，避免標題高倍率權重灌水與版面撐爆。
-     */
     private void normalizeLongSocialTitle(WebPage page) {
         if (page == null || page.getTitle() == null) return;
         String rawTitle = page.getTitle().replaceAll("\\s+", " ").trim();
