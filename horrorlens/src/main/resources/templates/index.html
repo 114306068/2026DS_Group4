@@ -320,7 +320,7 @@
 
     <!-- ==================== 聖誕彩蛋：午夜聖誕八音盒懸浮播放器 ==================== -->
     <aside id="xmasMusicBox"
-           class="hidden fixed bottom-5 right-5 z-50 max-w-xs w-[calc(100%-2.5rem)] rounded-2xl bg-gradient-to-br from-[#1f0b0e] via-[#141219] to-[#0c1614] border border-red-700/70 shadow-2xl shadow-red-950/80 p-3.5 backdrop-blur-md">
+           class="hidden fixed bottom-5 right-5 z-[60] max-w-xs w-[calc(100%-2.5rem)] rounded-2xl bg-gradient-to-br from-[#1f0b0e] via-[#141219] to-[#0c1614] border border-red-700/70 shadow-2xl shadow-red-950/80 p-3.5 backdrop-blur-md">
         <div class="flex items-center justify-between gap-2 mb-2">
             <div class="flex items-center gap-2 min-w-0">
                 <span class="w-7 h-7 rounded-full bg-red-950/90 border border-red-500/60 flex items-center justify-center text-amber-300 shrink-0">
@@ -971,7 +971,13 @@
         <div class="filmstrip-bar"></div>
     </footer>
 
+    <!-- =========================================================================
+         前端互動邏輯腳本：採用 IIFE（立即執行函式）劃分為 8 個獨立模組，避免全域變數污染
+         ========================================================================= -->
     <script>
+        // ---------------------------------------------------------------------
+        // 模組 1：SearchUIModule（控制搜尋框清除按鈕、讀取遮罩與程式化送出搜尋）
+        // ---------------------------------------------------------------------
         const SearchUIModule = (() => {
             const searchInput = document.getElementById('searchInput');
             const clearBtn = document.getElementById('clearBtn');
@@ -1000,6 +1006,7 @@
                 AutocompleteModule.hide();
                 searchInput.value = keyword;
                 updateClearButton();
+                ChristmasEasterEggModule.evaluate(keyword);
                 ApiKeyModule.syncToForm();
                 showLoading();
                 searchForm.submit();
@@ -1028,6 +1035,9 @@
             return { init, clearSearch, submitQuery, getQuery: () => (searchInput ? searchInput.value.trim() : '') };
         })();
 
+        // ---------------------------------------------------------------------
+        // 模組 2：ApiKeyModule（管理瀏覽器 localStorage 中的自訂 Tavily API Key）
+        // ---------------------------------------------------------------------
         const ApiKeyModule = (() => {
             const STORAGE_KEY = 'horrorlens_custom_tavily_key';
 
@@ -1048,24 +1058,33 @@
             }
 
             function openModal() {
-                document.getElementById('apiKeyInput').value = localStorage.getItem(STORAGE_KEY) || '';
-                document.getElementById('apiModal').classList.remove('hidden');
+                const input = document.getElementById('apiKeyInput');
+                const modal = document.getElementById('apiModal');
+                if (input) input.value = localStorage.getItem(STORAGE_KEY) || '';
+                if (modal) modal.classList.remove('hidden');
             }
 
             function closeModal() {
-                document.getElementById('apiModal').classList.add('hidden');
+                const modal = document.getElementById('apiModal');
+                if (modal) modal.classList.add('hidden');
             }
 
             function save() {
-                const val = document.getElementById('apiKeyInput').value.trim();
-                val ? localStorage.setItem(STORAGE_KEY, val) : localStorage.removeItem(STORAGE_KEY);
+                const input = document.getElementById('apiKeyInput');
+                const val = input ? input.value.trim() : '';
+                if (val) {
+                    localStorage.setItem(STORAGE_KEY, val);
+                } else {
+                    localStorage.removeItem(STORAGE_KEY);
+                }
                 syncToForm();
                 closeModal();
             }
 
             function clear() {
                 localStorage.removeItem(STORAGE_KEY);
-                document.getElementById('apiKeyInput').value = '';
+                const input = document.getElementById('apiKeyInput');
+                if (input) input.value = '';
                 syncToForm();
                 closeModal();
             }
@@ -1081,10 +1100,18 @@
             return { syncToForm, openModal, closeModal, save, clear, cleanUrlParam };
         })();
 
+        // ---------------------------------------------------------------------
+        // 模組 3：AutocompleteModule（搜尋框防抖動即時建議，串接後端 /api/suggest）
+        // ---------------------------------------------------------------------
         const AutocompleteModule = (() => {
             const FALLBACK_POOL = [
-                "咒 台灣 民俗 邪教", "咒 大黑佛母 劇情解析", "韓國 喪屍 屍速列車",
-                "厲陰宅 溫子仁 驅魔", "仲夏魘 邪教 心理恐怖", "鬼店 史蒂芬金 經典恐怖"
+                '咒 台灣 民俗 邪教',
+                '咒 大黑佛母 劇情解析',
+                '韓國 喪屍 屍速列車',
+                '厲陰宅 溫子仁 驅魔',
+                '仲夏魘 邪教 心理恐怖',
+                '鬼店 史蒂芬金 經典恐怖',
+                '聖誕節 恐怖電影 推薦'
             ];
             let debounceTimer = null;
 
@@ -1140,6 +1167,7 @@
                             return;
                         }
                     } catch (_) {
+                        // 連線異常時自動切換為本地端詞庫
                     }
                     const local = FALLBACK_POOL.filter(item => item.toLowerCase().includes(q.toLowerCase()));
                     local.push(`${q} 恐怖電影推薦`, `${q} 影評解析`);
@@ -1157,6 +1185,9 @@
             return { init, onInput, hide };
         })();
 
+        // ---------------------------------------------------------------------
+        // 模組 4：HighlightModule（在搜尋結果摘要中自動標註命中的查詢關鍵字）
+        // ---------------------------------------------------------------------
         const HighlightModule = (() => {
             const STOP_WORDS = new Set([
                 'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'with',
@@ -1190,6 +1221,9 @@
             return { apply };
         })();
 
+        // ---------------------------------------------------------------------
+        // 模組 5：CategoryFilterModule（前端自動分類貼標 + 低分待定候補抽屜收納）
+        // ---------------------------------------------------------------------
         const CategoryFilterModule = (() => {
             const CATEGORIES = {
                 all:       { label: '全部檔案', icon: 'fa-layer-group', badgeClass: '', tip: '顯示所有依恐怖指數排序的搜尋結果' },
@@ -1248,7 +1282,6 @@
             function isLowRelevanceCard(card) {
                 const finalScore = parseFloat(card.dataset.score || '0');
                 const aiScore = parseInt(card.dataset.aiscore || '-1', 10);
-                // 雙條件：AI 相關度過低 (<= 4) 或 最終恐怖指數過低 (<= 38.0) 一律送入待定候補抽屜
                 const isLowAi = (aiScore >= 0 && aiScore <= 4);
                 const isLowScore = (finalScore <= 38.0);
                 return isLowAi || isLowScore;
@@ -1376,6 +1409,9 @@
             return { init, applyFilter, toggleLowRelevance };
         })();
 
+        // ---------------------------------------------------------------------
+        // 模組 6：PosterCarouselModule（首頁午夜特映海報輪播聚光燈）
+        // ---------------------------------------------------------------------
         const PosterCarouselModule = (() => {
             let activeIdx = 2;
 
@@ -1494,6 +1530,7 @@
             return { init, focusByIndex, shift };
         })();
 
+        // 提供給 HTML 標籤內 onclick="..." 呼叫的全域橋接函式
         const openApiModal = () => ApiKeyModule.openModal();
         const closeApiModal = () => ApiKeyModule.closeModal();
         const saveApiKey = () => ApiKeyModule.save();
@@ -1504,6 +1541,9 @@
         const shiftPosterCarousel = (dir) => PosterCarouselModule.shift(dir);
         const toggleChildren = (id) => document.getElementById(id)?.classList.toggle('hidden');
 
+        // ---------------------------------------------------------------------
+        // 模組 7：CareSupportModule（社會責任關懷機制：偵測敏感關鍵字並顯示 24H 求助專線）
+        // ---------------------------------------------------------------------
         const CareSupportModule = (() => {
             const CRISIS_RULES = [
                 {
@@ -1582,202 +1622,168 @@
             return { init };
         })();
 
-        // =====================================================================
-        // 聖誕彩蛋模組 (ChristmasEasterEggModule)：
-        // 當輸入「聖誕 / 聖誕節 / 耶誕 / Christmas / Xmas」時啟動午夜八音盒與飄雪特效
-        // =====================================================================
+        // ---------------------------------------------------------------------
+        // 模組 8：ChristmasEasterEggModule（聖誕節彩蛋：飄雪 + Web Audio API 午夜八音盒）
+        // ---------------------------------------------------------------------
         const ChristmasEasterEggModule = (() => {
-            const XMAS_PATTERN = /(聖誕|聖誕節|耶誕|耶誕節|christmas|xmas|santa)/i;
+            const XMAS_PATTERN = /(聖誕|耶誕|christmas|xmas|merry\s*xmas|santa|jingle\s*bells|silent\s*night|we\s*wish\s*you)/i;
 
-            // 音符頻率表 (Hz)
-            const N = {
+            // 音符頻率對照表 (Hz)
+            const NOTE_FREQ = {
                 C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
-                C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, R: 0
+                C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77,
+                C6: 1046.50, REST: 0
             };
 
-            // 內建兩首經典聖誕八音盒樂譜：[音高頻率, 拍數]
+            // 三首經典聖誕八音盒曲譜 [音高, 拍數]
             const TRACKS = [
                 {
-                    name: '午夜八音盒 · 《平安夜》',
-                    hint: '聖善夜，暗影中發條緩緩轉動……',
+                    title: '午夜八音盒 · 《平安夜》',
                     tempoMs: 420,
                     notes: [
-                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1], [N.E4, 3],
-                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1], [N.E4, 3],
-                        [N.D5, 2],   [N.D5, 1],   [N.B4, 3],
-                        [N.C5, 2],   [N.C5, 1],   [N.G4, 3],
-                        [N.A4, 2],   [N.A4, 1],   [N.C5, 1.5], [N.B4, 0.5], [N.A4, 1],
-                        [N.G4, 1.5], [N.A4, 0.5], [N.G4, 1],   [N.E4, 3],
-                        [N.D5, 2],   [N.D5, 1],   [N.F5, 1.5], [N.D5, 0.5], [N.B4, 1],
-                        [N.C5, 3],   [N.E5, 3],
-                        [N.C5, 1],   [N.G4, 1],   [N.E4, 1],   [N.G4, 1.5], [N.F4, 0.5], [N.D4, 1],
-                        [N.C4, 4],   [N.R, 1]
+                        ['G4', 1.5], ['A4', 0.5], ['G4', 1], ['E4', 3],
+                        ['G4', 1.5], ['A4', 0.5], ['G4', 1], ['E4', 3],
+                        ['D5', 2], ['D5', 1], ['B4', 3],
+                        ['C5', 2], ['C5', 1], ['G4', 3],
+                        ['A4', 2], ['A4', 1], ['C5', 1.5], ['B4', 0.5], ['A4', 1],
+                        ['G4', 1.5], ['A4', 0.5], ['G4', 1], ['E4', 3],
+                        ['D5', 2], ['D5', 1], ['F5', 1.5], ['D5', 0.5], ['B4', 1],
+                        ['C5', 3], ['E5', 3],
+                        ['C5', 1.5], ['G4', 0.5], ['E4', 1], ['G4', 1.5], ['F4', 0.5], ['D4', 1],
+                        ['C4', 4], ['REST', 1]
                     ]
                 },
                 {
-                    name: '午夜八音盒 · 《聖誕鈴聲》',
-                    hint: '雪橇鈴聲穿過迷霧森林而來……',
-                    tempoMs: 280,
+                    title: '午夜八音盒 · 《鈴兒響叮當》',
+                    tempoMs: 310,
                     notes: [
-                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
-                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
-                        [N.E4, 1], [N.G4, 1], [N.C4, 1.5], [N.D4, 0.5], [N.E4, 4],
-                        [N.F4, 1], [N.F4, 1], [N.F4, 1.5], [N.F4, 0.5],
-                        [N.F4, 1], [N.E4, 1], [N.E4, 1],   [N.E4, 0.5], [N.E4, 0.5],
-                        [N.E4, 1], [N.D4, 1], [N.D4, 1],   [N.E4, 1],   [N.D4, 2], [N.G4, 2],
-                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
-                        [N.E4, 1], [N.E4, 1], [N.E4, 2],
-                        [N.E4, 1], [N.G4, 1], [N.C4, 1.5], [N.D4, 0.5], [N.E4, 4],
-                        [N.F4, 1], [N.F4, 1], [N.F4, 1.5], [N.F4, 0.5],
-                        [N.F4, 1], [N.E4, 1], [N.E4, 1],   [N.E4, 0.5], [N.E4, 0.5],
-                        [N.G4, 1], [N.G4, 1], [N.F4, 1],   [N.D4, 1],   [N.C4, 4], [N.R, 1.5]
+                        ['E5', 1], ['E5', 1], ['E5', 2],
+                        ['E5', 1], ['E5', 1], ['E5', 2],
+                        ['E5', 1], ['G5', 1], ['C5', 1.5], ['D5', 0.5], ['E5', 3], ['REST', 1],
+                        ['F5', 1], ['F5', 1], ['F5', 1.5], ['F5', 0.5],
+                        ['F5', 1], ['E5', 1], ['E5', 1], ['E5', 0.5], ['E5', 0.5],
+                        ['E5', 1], ['D5', 1], ['D5', 1], ['E5', 1], ['D5', 2], ['G5', 2], ['REST', 1]
+                    ]
+                },
+                {
+                    title: '午夜八音盒 · 《祝你聖誕快樂》',
+                    tempoMs: 340,
+                    notes: [
+                        ['D4', 1], ['G4', 1], ['G4', 0.5], ['A4', 0.5], ['G4', 0.5], ['F4', 0.5],
+                        ['E4', 1], ['E4', 1], ['E4', 1],
+                        ['A4', 1], ['A4', 0.5], ['B4', 0.5], ['A4', 0.5], ['G4', 0.5],
+                        ['F4', 1], ['D4', 1], ['D4', 1],
+                        ['B4', 1], ['B4', 0.5], ['C5', 0.5], ['B4', 0.5], ['A4', 0.5],
+                        ['G4', 1], ['E4', 1], ['D4', 0.5], ['D4', 0.5],
+                        ['E4', 1], ['A4', 1], ['F4', 1], ['G4', 3], ['REST', 1]
                     ]
                 }
             ];
 
             let audioCtx = null;
             let isPlaying = false;
-            let isDismissed = false;
-            let trackIdx = 0;
+            let isBoxOpen = false;
+            let currentTrackIdx = 0;
             let noteIdx = 0;
-            let timerId = null;
-            let snowBuilt = false;
+            let stepTimer = null;
+            let snowInitialized = false;
 
             function ensureAudioContext() {
                 if (!audioCtx) {
                     const Ctx = window.AudioContext || window.webkitAudioContext;
                     if (Ctx) audioCtx = new Ctx();
                 }
-                if (audioCtx && audioCtx.state === 'suspended') {
-                    audioCtx.resume().catch(() => {});
+                if (!audioCtx) return Promise.resolve();
+
+                // iOS Safari 強制解鎖技巧：在觸控瞬間播放一段極短的無聲緩衝區以喚醒音效硬體
+                try {
+                    const silentBuffer = audioCtx.createBuffer(1, 1, 22050);
+                    const source = audioCtx.createBufferSource();
+                    source.buffer = silentBuffer;
+                    source.connect(audioCtx.destination);
+                    source.start(0);
+                } catch (_) {
+                    // 忽略已解鎖狀態下的例外
                 }
+
+                if (audioCtx.state === 'suspended') {
+                    return audioCtx.resume().then(() => updateUI()).catch(() => {});
+                }
+                return Promise.resolve();
             }
 
-            // 用 Web Audio API 合成帶有金屬泛音與輕微走音感的復古八音盒音色
-            function pluckMusicBoxNote(freq, durationSec) {
-                if (!audioCtx || audioCtx.state !== 'running' || !freq) return;
+            // 利用正弦波 + 泛音合成復古八音盒清脆鐘聲
+            function playMusicBoxNote(freq, durationSec) {
+                if (!freq || !audioCtx || audioCtx.state !== 'running') return;
                 const now = audioCtx.currentTime;
 
-                // 主音（正弦波，溫暖清脆）
                 const mainOsc = audioCtx.createOscillator();
+                const overtoneOsc = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+
                 mainOsc.type = 'sine';
                 mainOsc.frequency.setValueAtTime(freq, now);
 
-                // 高八度金屬泛音（模擬八音盒音梳震動，並故意微調 -4 cents 營造詭異年代感）
-                const bellOsc = audioCtx.createOscillator();
-                bellOsc.type = 'triangle';
-                bellOsc.frequency.setValueAtTime(freq * 2, now);
-                bellOsc.detune.setValueAtTime(-4, now);
+                // 加入高八度微弱泛音，模擬金屬音梳撥動共鳴
+                overtoneOsc.type = 'triangle';
+                overtoneOsc.frequency.setValueAtTime(freq * 2, now);
 
-                const mainGain = audioCtx.createGain();
-                const bellGain = audioCtx.createGain();
+                const overtoneGain = audioCtx.createGain();
+                overtoneGain.gain.setValueAtTime(0.18, now);
 
-                // 八音盒特有的瞬間撥弦起音與自然衰減包絡線
-                mainGain.gain.setValueAtTime(0.0001, now);
-                mainGain.gain.exponentialRampToValueAtTime(0.16, now + 0.015);
-                mainGain.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.45, durationSec * 1.4));
+                // 八音盒瞬態敲擊與長餘韻包絡線
+                gainNode.gain.setValueAtTime(0.0001, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.16, now + 0.015);
+                gainNode.gain.exponentialRampToValueAtTime(0.0008, now + Math.max(0.45, durationSec * 1.4));
 
-                bellGain.gain.setValueAtTime(0.0001, now);
-                bellGain.gain.exponentialRampToValueAtTime(0.035, now + 0.008);
-                bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
-
-                mainOsc.connect(mainGain);
-                bellOsc.connect(bellGain);
-                mainGain.connect(audioCtx.destination);
-                bellGain.connect(audioCtx.destination);
+                mainOsc.connect(gainNode);
+                overtoneOsc.connect(overtoneGain);
+                overtoneGain.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
 
                 mainOsc.start(now);
-                bellOsc.start(now);
-                mainOsc.stop(now + Math.max(0.5, durationSec * 1.5));
-                bellOsc.stop(now + 0.32);
+                overtoneOsc.start(now);
+                const stopTime = now + Math.max(0.5, durationSec * 1.45);
+                mainOsc.stop(stopTime);
+                overtoneOsc.stop(stopTime);
             }
 
             function scheduleNextNote() {
                 if (!isPlaying) return;
-                const track = TRACKS[trackIdx];
-                const [freq, beats] = track.notes[noteIdx];
-                const stepMs = beats * track.tempoMs;
+                const track = TRACKS[currentTrackIdx];
+                const [noteName, beats] = track.notes[noteIdx];
+                const durationMs = beats * track.tempoMs;
 
-                if (freq > 0) {
-                    pluckMusicBoxNote(freq, stepMs / 1000);
-                }
+                playMusicBoxNote(NOTE_FREQ[noteName] || 0, durationMs / 1000);
 
                 noteIdx = (noteIdx + 1) % track.notes.length;
-                timerId = setTimeout(scheduleNextNote, stepMs);
-            }
-
-            function buildSnowflakes() {
-                if (snowBuilt) return;
-                const layer = document.getElementById('xmasSnowLayer');
-                if (!layer) return;
-                snowBuilt = true;
-
-                const glyphs = ['❄', '❅', '❆', '•'];
-                for (let i = 0; i < 26; i++) {
-                    const flake = document.createElement('span');
-                    flake.className = 'xmas-flake';
-                    flake.textContent = glyphs[i % glyphs.length];
-                    flake.style.left = `${Math.random() * 100}%`;
-                    flake.style.fontSize = `${10 + Math.random() * 12}px`;
-                    flake.style.animationDuration = `${7 + Math.random() * 9}s`;
-                    flake.style.animationDelay = `${-Math.random() * 10}s`;
-                    layer.appendChild(flake);
-                }
-            }
-
-            function updateUI() {
-                const box = document.getElementById('xmasMusicBox');
-                const snow = document.getElementById('xmasSnowLayer');
-                const titleEl = document.getElementById('xmasTrackTitle');
-                const hintEl = document.getElementById('xmasStatusHint');
-                const playIcon = document.getElementById('xmasPlayIcon');
-                const playLabel = document.getElementById('xmasPlayLabel');
-                const gearIcon = document.getElementById('xmasGearIcon');
-                if (!box) return;
-
-                const track = TRACKS[trackIdx];
-                if (titleEl) titleEl.textContent = track.name;
-                if (hintEl) {
-                    hintEl.textContent = (audioCtx && audioCtx.state === 'suspended')
-                        ? '瀏覽器阻擋自動發聲，請點擊下方按鈕啟動八音盒 🎵'
-                        : track.hint;
-                }
-                if (playIcon) {
-                    playIcon.className = isPlaying
-                        ? 'fa-solid fa-pause text-[10px]'
-                        : 'fa-solid fa-play text-[10px]';
-                }
-                if (playLabel) {
-                    playLabel.textContent = isPlaying ? '暫停音樂' : '播放八音盒';
-                }
-                if (gearIcon) {
-                    gearIcon.classList.toggle('spin-reel', isPlaying);
-                }
-                if (snow) {
-                    snow.classList.remove('hidden');
-                }
+                stepTimer = setTimeout(scheduleNextNote, durationMs);
             }
 
             function startMusic() {
-                ensureAudioContext();
-                if (isPlaying) {
-                    updateUI();
-                    return;
-                }
                 isPlaying = true;
-                updateUI();
-                scheduleNextNote();
+                noteIdx = 0;
+                if (stepTimer) {
+                    clearTimeout(stepTimer);
+                    stepTimer = null;
+                }
+                // 等待手機瀏覽器非同步喚醒 AudioContext 後再開始排程第一個音符，避免首音被吞掉
+                ensureAudioContext().then(() => {
+                    updateUI();
+                    if (isPlaying) scheduleNextNote();
+                });
             }
 
             function stopMusic() {
                 isPlaying = false;
-                clearTimeout(timerId);
-                timerId = null;
+                if (stepTimer) {
+                    clearTimeout(stepTimer);
+                    stepTimer = null;
+                }
                 updateUI();
             }
 
             function togglePlay() {
-                ensureAudioContext();
                 if (isPlaying) {
                     stopMusic();
                 } else {
@@ -1786,84 +1792,136 @@
             }
 
             function switchTrack() {
-                trackIdx = (trackIdx + 1) % TRACKS.length;
+                currentTrackIdx = (currentTrackIdx + 1) % TRACKS.length;
                 noteIdx = 0;
-                clearTimeout(timerId);
-                ensureAudioContext();
-                isPlaying = true;
                 updateUI();
-                scheduleNextNote();
+                if (isPlaying) {
+                    if (stepTimer) clearTimeout(stepTimer);
+                    scheduleNextNote();
+                } else {
+                    startMusic();
+                }
             }
 
-            function activate() {
-                if (isDismissed) return;
+            function buildSnowflakes() {
+                const layer = document.getElementById('xmasSnowLayer');
+                if (!layer) return;
+                layer.classList.remove('hidden');
+                if (snowInitialized) return;
+                snowInitialized = true;
+
+                const glyphs = ['❄', '❅', '❆', '•'];
+                const fragment = document.createDocumentFragment();
+                for (let i = 0; i < 32; i++) {
+                    const flake = document.createElement('span');
+                    flake.className = 'xmas-flake';
+                    flake.textContent = glyphs[i % glyphs.length];
+                    flake.style.left = `${Math.random() * 100}vw`;
+                    flake.style.fontSize = `${10 + Math.random() * 12}px`;
+                    flake.style.animationDuration = `${7 + Math.random() * 9}s`;
+                    flake.style.animationDelay = `${-Math.random() * 10}s`;
+                    fragment.appendChild(flake);
+                }
+                layer.appendChild(fragment);
+            }
+
+            function hideSnowflakes() {
+                const layer = document.getElementById('xmasSnowLayer');
+                if (layer) layer.classList.add('hidden');
+            }
+
+            function updateUI() {
                 const box = document.getElementById('xmasMusicBox');
+                const titleEl = document.getElementById('xmasTrackTitle');
+                const hintEl = document.getElementById('xmasStatusHint');
+                const playIcon = document.getElementById('xmasPlayIcon');
+                const playLabel = document.getElementById('xmasPlayLabel');
+                const gearIcon = document.getElementById('xmasGearIcon');
                 if (!box) return;
-                buildSnowflakes();
-                box.classList.remove('hidden');
-                startMusic();
+
+                box.classList.toggle('hidden', !isBoxOpen);
+                if (titleEl) titleEl.textContent = TRACKS[currentTrackIdx].title;
+
+                const audioRunning = isPlaying && audioCtx && audioCtx.state === 'running';
+                if (playIcon) {
+                    playIcon.className = audioRunning
+                        ? 'fa-solid fa-pause text-[10px]'
+                        : 'fa-solid fa-play text-[10px]';
+                }
+                if (playLabel) {
+                    playLabel.textContent = audioRunning ? '暫停八音盒' : '播放八音盒';
+                }
+                if (gearIcon) {
+                    gearIcon.classList.toggle('spin-reel', audioRunning);
+                }
+                if (hintEl) {
+                    if (audioRunning) {
+                        hintEl.textContent = '鈴聲緩緩響起……（iPhone 請確認側邊未開靜音）';
+                    } else if (isPlaying) {
+                        hintEl.textContent = '手機請點擊下方「播放八音盒」喚醒聖誕旋律…';
+                    } else {
+                        hintEl.textContent = '八音盒發條已暫停。';
+                    }
+                }
             }
 
             function close() {
-                isDismissed = true;
+                isBoxOpen = false;
                 stopMusic();
-                document.getElementById('xmasMusicBox')?.classList.add('hidden');
-                document.getElementById('xmasSnowLayer')?.classList.add('hidden');
+                hideSnowflakes();
             }
 
             function evaluate(text) {
-                if (XMAS_PATTERN.test((text || '').trim())) {
-                    isDismissed = false;
-                    activate();
-                }
+                const clean = (text || '').trim();
+                if (!clean || !XMAS_PATTERN.test(clean)) return;
+
+                isBoxOpen = true;
+                buildSnowflakes();
+                startMusic();
             }
 
             function init() {
                 const input = document.getElementById('searchInput');
                 if (!input) return;
 
-                // 若載入頁面時查詢字詞已包含聖誕關鍵字（例如搜尋「聖誕節」後的結果頁）
-                if (XMAS_PATTERN.test(input.value.trim())) {
-                    activate();
-                    // 若瀏覽器因頁面剛跳轉而暫停音效，使用者在頁面任一處點擊或按鍵時自動喚醒八音盒
+                // 若剛搜尋完「聖誕節」重新載入頁面，立即展開彩蛋並於首次觸控/點擊時喚醒手機音效
+                if (input.value && XMAS_PATTERN.test(input.value)) {
+                    evaluate(input.value);
                     const unlockOnce = () => {
-                        if (!isDismissed && isPlaying && audioCtx && audioCtx.state === 'suspended') {
-                            audioCtx.resume().then(updateUI).catch(() => {});
+                        if (isBoxOpen && isPlaying) {
+                            ensureAudioContext().then(() => {
+                                if (isPlaying && !stepTimer) scheduleNextNote();
+                            });
                         }
-                        document.removeEventListener('pointerdown', unlockOnce);
-                        document.removeEventListener('keydown', unlockOnce);
+                        ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'].forEach(evt => {
+                            document.removeEventListener(evt, unlockOnce);
+                        });
                     };
-                    document.addEventListener('pointerdown', unlockOnce);
-                    document.addEventListener('keydown', unlockOnce);
+                    ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown'].forEach(evt => {
+                        document.addEventListener(evt, unlockOnce, { passive: true });
+                    });
                 }
 
-                // 即時偵測使用者在搜尋框打字（打字本身即為合法互動，可直接播音樂）
+                // 即時偵測使用者在搜尋框打字與注音選字完成
                 input.addEventListener('input', () => evaluate(input.value));
+                input.addEventListener('compositionend', () => evaluate(input.value));
             }
 
-            return { init, togglePlay, switchTrack, close };
+            return { init, evaluate, togglePlay, switchTrack, close };
         })();
 
+        // 當整份 HTML DOM 載入完成後，依序啟動所有前端模組
         document.addEventListener('DOMContentLoaded', () => {
             ApiKeyModule.syncToForm();
             ApiKeyModule.cleanUrlParam();
             SearchUIModule.init();
             CareSupportModule.init();
-            ChristmasEasterEggModule.init();
             AutocompleteModule.init();
             HighlightModule.apply();
             CategoryFilterModule.init();
             PosterCarouselModule.init();
+            ChristmasEasterEggModule.init();
         });
     </script>
 </body>
 </html>
-```
-
-### 彩蛋功能說明
-
-我為你的頁面新增了 **`ChristmasEasterEggModule`（午夜聖誕八音盒彩蛋）**，沒有改動你原本的任何搜尋與後端串接邏輯：
-
-1. **觸發關鍵字**：只要在搜尋框輸入或搜尋 **`聖誕`、`聖誕節`、`耶誕`、`耶誕節`、`Christmas`、`Xmas`、`Santa`**（不分大小寫）就會觸發。
-2. **無外部音檔依賴（Web Audio API 合成）**：透過正弦波與微走音三角波即時合成老舊發條八音盒的清脆金屬音色，內建**《平安夜》**與**《聖誕鈴聲》**兩首曲目，可隨時點擊「換曲」、「暫停」或關閉。
-3. **視覺氛圍連動**：觸發時畫面背景會緩緩飄下雪花，右下角會浮現與 HorrorLens 暗紅膠卷風格一致的迷你八音盒控制器；若瀏覽器阻擋剛載入頁面的自動播放，只要點擊播放器按鈕（或在頁面任一處點擊）就會立刻開始演奏。
