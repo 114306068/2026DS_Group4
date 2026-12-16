@@ -157,10 +157,11 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
 
-        // 6. 嚴格品質過濾與自動補位：剔除恐怖指數過低（< 30.0）的邊緣頁面，由後方合格結果自動遞補
+        // 6. 嚴格品質過濾與自動補位：若 AI 已啟用則信任 AI 淘汰結果（僅過濾 score < 24）；若無 AI 則過濾 score < 32
+        double minThreshold = aiReranker.isAiActive() ? 24.0 : 32.0;
         List<WebTree> qualifiedResults = new ArrayList<>();
         for (WebTree t : finalResults) {
-            if (t.getScore() >= 30.0) {
+            if (t.getScore() >= minThreshold) {
                 qualifiedResults.add(t);
             }
         }

@@ -175,25 +175,28 @@ public class WebPage {
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
         double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
 
-        boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
-        boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 4.0;
+        boolean isVerifiedMovieDomain = domainAdjustment >= 10.0;
+        boolean hasSolidFilmContext = isVerifiedMovieDomain || filmTitleScore > 0.0 || filmScore >= 2.0;
 
         double cappedDomainPurity = Math.min(32.0, filmScore + horrorScore);
 
         double topicRelevanceScore = 0.0;
         if (matchedDistinctTerms > 0) {
             topicRelevanceScore = queryScore * 1.65;
-        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 4.5) {
+        } else if (userQueryTerms != null && !userQueryTerms.isEmpty() && coreHorrorScore >= 3.0) {
             int sharedRootHits = countSharedCoreCharacters(safeTitle, safeBody, userQueryTerms);
             if (sharedRootHits > 0) {
                 topicRelevanceScore = 34.0 + Math.min(sharedRootHits, 3) * 6.0;
+            } else if (hasSolidFilmContext) {
+                // 處理「英文原名報導尚未出現中文譯名（如《The Golden Fork》對應「叉子」）」的高純度恐怖／驚悚電影報導，放行交由 AI 語意對齊
+                topicRelevanceScore = 26.0;
             }
         }
 
         double effectiveAuthorityBonus = domainAdjustment + intentAdjustment + mediaCompensation;
 
-        // 【第一層：純恐怖電影主力層】具備實質核心恐怖語境 + 影視語境 + 主題關聯
-        if (coreHorrorScore >= 2.4 && hasSolidFilmContext) {
+        // 【第一層：純恐怖／驚悚電影主力層】具備實質核心恐怖語境 + 影視語境 + 主題關聯
+        if (coreHorrorScore >= 1.5 && hasSolidFilmContext) {
             if (topicRelevanceScore > 0.0) {
                 double total = cappedDomainPurity + topicRelevanceScore + effectiveAuthorityBonus + negativeScore + 15.0;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
@@ -202,17 +205,22 @@ public class WebPage {
                 double total = cappedDomainPurity + effectiveAuthorityBonus + negativeScore;
                 this.score = Math.max(0.0, Math.round(total * 10.0) / 10.0);
                 return this.score;
-            } else {
-                this.score = 0.0;
-                return 0.0;
             }
         }
 
-        // 【第二層：次要驚悚／官方影視降級層】必須具備恐怖／驚悚訊號（horrorScore > 0）與明確影視語境，杜絕非恐怖電影雜訊
+        // 【第二層：次要驚悚／官方影視降級層】具備恐怖／驚悚訊號與明確影視語境
         boolean hasTitleCinemaOrHorrorSignal = filmTitleScore > 0.0 || horrorTitleScore > 0.0 || isVerifiedMovieDomain;
         if (topicRelevanceScore > 0.0 && hasTitleCinemaOrHorrorSignal && hasSolidFilmContext && horrorScore > 0.0) {
             double tier2Total = (cappedDomainPurity * 0.6) + (topicRelevanceScore * 0.85) + effectiveAuthorityBonus + negativeScore;
             this.score = Math.max(0.0, Math.round(tier2Total * 10.0) / 10.0);
+            return this.score;
+        }
+
+        // 【第三層：通用影視／恐怖語意候選保留層（不寫死任何網域）】
+        // 凡通過 Tavily 恐怖電影召回、非盜版網站，且具備任何電影或恐怖語境訊號者，保留基礎分進入 AI 語意評審
+        if (filmScore > 0.0 || horrorScore > 0.0) {
+            double baseCandidateScore = 26.0 + (cappedDomainPurity * 0.5) + (topicRelevanceScore * 0.5) + effectiveAuthorityBonus + negativeScore;
+            this.score = Math.max(0.0, Math.round(baseCandidateScore * 10.0) / 10.0);
             return this.score;
         }
 
@@ -237,7 +245,7 @@ public class WebPage {
 
     private int countSharedCoreCharacters(String safeTitle, String safeBody, List<String> userQueryTerms) {
         String titleZone = safeTitle != null ? safeTitle : "";
-        String bodyZone = (safeBody != null && safeBody.length() > 120) ? safeBody.substring(0, 120) : (safeBody != null ? safeBody : "");
+        String bodyZone = safeBody != null ? safeBody : "";
         String stopChars = "電影恐怖驚悚鬼片推薦線上看解析劇情結局介紹哪裡串流類型歷史發展";
         int hits = 0;
 
