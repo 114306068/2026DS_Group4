@@ -21,9 +21,9 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 搜尋引擎核心協調模組 (SearchEngine — Façade 外觀模式)：
- * 1. 嚴格對齊「關鍵詞 + 恐怖電影」與「關鍵詞 + 恐怖片」精準恐怖語境召回（不再補發寬泛的「關鍵詞 + 電影」以免混入無關雜訊）；
+ * 1. 嚴格對齊「關鍵詞 + 恐怖電影」與「關鍵詞 + 恐怖片」精準恐怖語境召回；
  * 2. 平行抓取主網頁 DOM、建構 WebTree 並以 PriorityQueue 篩選前 2 名同站延伸子網頁；
- * 3. 完整串接 AiReranker 進行 Claude AI 語意重排、離題淘汰與後方合格結果自動遞補。
+ * 3. 完整串接 AiReranker 進行 Claude AI 語意重排，低分候補保留傳給前端收入「待定候補抽屜」。
  */
 @Service
 public class SearchEngine {
@@ -83,7 +83,6 @@ public class SearchEngine {
             return List.of();
         }
 
-        // 1. 快取檢查（僅在使用系統預設金鑰時啟用；若 AI 狀態剛切換則不誤用舊無 AI 快取）
         String cacheKey = rawQuery.trim().toLowerCase() + "|ai:" + aiReranker.isAiActive();
         boolean usingDefaultKey = (customApiKey == null || customApiKey.trim().isEmpty());
         if (usingDefaultKey) {
@@ -93,7 +92,6 @@ public class SearchEngine {
             }
         }
 
-        // 2. 語系辨識與精準恐怖查詢擴充
         QueryExpander.DetectedQuery detected = queryExpander.detectAndExpand(rawQuery);
         if (detected.expandedQuery() == null || detected.expandedQuery().isEmpty()) {
             return List.of();
@@ -102,11 +100,9 @@ public class SearchEngine {
         List<String> scoringTerms = queryExpander.extractScoringTerms(rawQuery);
         boolean isEnglishInput = "EN".equals(detected.langCode()) || "EN/ZH".equals(detected.langCode());
 
-        // 3. 精準恐怖語境並行召回（嚴格鎖定恐怖電影語境，不發散抓取無關一般影片）
         Map<String, WebPage> mergedPages = new LinkedHashMap<>();
 
         if (detected.zhCompanionQuery() != null && !detected.zhCompanionQuery().isEmpty()) {
-            // 路線 A：英文片名輸入 -> 並行發出「中文恐怖電影（12筆）」與「英文 horror movie（8筆）」
             CompletableFuture<List<WebPage>> zhFuture = CompletableFuture.supplyAsync(
                 () -> tavilyQuery.query(detected.zhCompanionQuery(), 12, customApiKey), crawlerPool
             );
@@ -117,7 +113,6 @@ public class SearchEngine {
             for (WebPage p : zhFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
             for (WebPage p : enFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else if (detected.horrorShortQuery() != null && !detected.horrorShortQuery().isEmpty()) {
-            // 路線 B：中文關鍵詞輸入 -> 並行發出「關鍵詞 恐怖電影（15筆）」與「關鍵詞 恐怖片（10筆）」
             String exactOrderHorrorMovie = rawQuery.trim() + " 恐怖電影";
             CompletableFuture<List<WebPage>> mainFuture = CompletableFuture.supplyAsync(
                 () -> tavilyQuery.query(exactOrderHorrorMovie, 15, customApiKey), crawlerPool
@@ -129,12 +124,10 @@ public class SearchEngine {
             for (WebPage p : mainFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
             for (WebPage p : shortFuture.join()) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         } else {
-            // 路線 C：其他語系（韓、日、泰、印尼等）-> 單路取回 20 筆精準恐怖電影資料
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
             for (WebPage p : primaryPages) mergedPages.putIfAbsent(canonicalUrlKey(p.getUrl()), p);
         }
 
-        // 4. 平行建樹與規則權重排序（已自動過濾 score == 0 的非恐怖無關網頁）
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         List<WebTree> ranked = ranker.rank(trees);
 
@@ -142,7 +135,6 @@ public class SearchEngine {
             ranked = new ArrayList<>(ranked.subList(0, 25));
         }
 
-        // 5. 並行執行「同站子網頁抓取 (site:host)」與「Claude AI 語意重排與離題淘汰」
         final List<WebTree> candidatePool = ranked;
         CompletableFuture<Void> subPagesFuture = CompletableFuture.runAsync(
             () -> attachSameSiteSubPages(candidatePool, rawQuery, customApiKey, isEnglishInput), crawlerPool
@@ -157,22 +149,35 @@ public class SearchEngine {
         } catch (Exception ignored) {
         }
 
-        // 6. 嚴格品質過濾與自動補位：AI 啟用時嚴格信任 AI 控管結果（僅過濾 score < 18）；純規則模式則提高至 score >= 36 過濾大雜燴
-        double minThreshold = aiReranker.isAiActive() ? 18.0 : 36.0;
+        // 保留正分結果（包含低相關候補），讓前端 CategoryFilterModule 自動把低分候補收進「待定候補抽屜」
         List<WebTree> qualifiedResults = new ArrayList<>();
         for (WebTree t : finalResults) {
-            if (t.getScore() >= minThreshold) {
+            if (t.getScore() > 0.0) {
                 qualifiedResults.add(t);
             }
         }
         if (qualifiedResults.isEmpty() && !finalResults.isEmpty()) {
-            qualifiedResults = finalResults;
+            qualifiedResults = new ArrayList<>(finalResults);
         }
-        if (qualifiedResults.size() > 20) {
-            qualifiedResults = qualifiedResults.subList(0, 20);
+        if (qualifiedResults.size() > 22) {
+            qualifiedResults = new ArrayList<>(qualifiedResults.subList(0, 22));
         }
 
-        // 7. 寫入 LRU 快取並回傳
+        // 確保最終榜首一定繼承 AI 午夜策展人導讀與延伸關鍵詞
+        if (!finalResults.isEmpty() && !qualifiedResults.isEmpty()) {
+            String summary = finalResults.stream()
+                .map(WebTree::getAiCuratorSummary)
+                .filter(s -> s != null && !s.isEmpty())
+                .findFirst()
+                .orElse(null);
+            List<String> refs = finalResults.stream()
+                .map(WebTree::getAiSuggestedRefinements)
+                .filter(r -> r != null && !r.isEmpty())
+                .findFirst()
+                .orElse(List.of());
+            AiReranker.attachCuratorMetaToTop(qualifiedResults, summary, refs);
+        }
+
         if (usingDefaultKey && !qualifiedResults.isEmpty()) {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), qualifiedResults));
         }

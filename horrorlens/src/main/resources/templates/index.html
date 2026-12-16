@@ -1183,8 +1183,8 @@
             function isLowRelevanceCard(card) {
                 const ruleScore = parseFloat(card.dataset.score || '0');
                 const aiScore = parseInt(card.dataset.aiscore || '-1', 10);
-                if (aiScore >= 0 && aiScore <= 3) return true;
-                if (ruleScore <= 32.0 && aiScore < 6) return true;
+                if (aiScore >= 0 && aiScore <= 4) return true;
+                if (ruleScore <= 36.0 && aiScore < 6) return true;
                 return false;
             }
 
