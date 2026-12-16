@@ -236,7 +236,7 @@ public class WebPage {
 
         // 步驟 4、5：搜尋意圖加權與影音平台稀疏內文補償
         double intentAdjustment = computeIntentBoost(userQueryTerms, safeTitle);
-        double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms);
+        double mediaCompensation = computeMediaSparseContentCompensation(safeTitle, safeBody, matchedDistinctTerms, userQueryTerms);
 
         // 是否為權威影視站或正版串流站（網域加分 >= 14）
         boolean isVerifiedMovieDomain = domainAdjustment >= 14.0;
@@ -384,12 +384,19 @@ public class WebPage {
      *   <li>YouTube：內文 &lt; 400 字補 28，否則補 16。</li>
      * </ul>
      *
-     * <p>注意：{@code titleHit} 用的是「標題比對標題自己」，只要標題非空就成立，
-     * 實際上等同只檢查 matchedDistinctTerms &ge; 1，並沒有真的確認查詢詞出現在標題。
+     * <p>只有「標題」含有查詢中的片名或主題詞時才給補償，避免只是頁尾推薦或內文順帶提到的頁面也被加分
+     * （例如搜《咒》時，推薦區出現「咒」的《牛首村》Netflix 頁面不補分）。
+     * 比對時略過長度不足 2 的詞、停用字，以及「線上看」「影評」這類意圖詞（它們常出現在任何串流或影評頁的標題中）。
      *
+     * @param safeTitle            網頁標題
+     * @param safeBody             網頁內文（沒有時為摘要）
+     * @param matchedDistinctTerms 標題或內文命中的不同查詢詞數量
+     * @param userQueryTerms       使用者查詢拆出的計分詞
      * @return 補償分數
      */
-    private double computeMediaSparseContentCompensation(String safeTitle, String safeBody, int matchedDistinctTerms) {
+    private double computeMediaSparseContentCompensation(
+        String safeTitle, String safeBody, int matchedDistinctTerms, List<String> userQueryTerms
+    ) {
         if (matchedDistinctTerms == 0) return 0.0;
 
         String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
@@ -400,7 +407,12 @@ public class WebPage {
             return 0.0;
         }
 
-        boolean titleHit = countKeyword(safeTitle, safeTitle) > 0 && matchedDistinctTerms >= 1;
+        // 標題必須含有至少一個有意義、且不是意圖詞的查詢詞
+        boolean titleHit = userQueryTerms != null && userQueryTerms.stream()
+            .filter(this::isMeaningfulTerm)
+            .filter(t -> !WATCH_INTENT_SIGNALS.contains(t.trim().toLowerCase())
+                && !INFO_INTENT_SIGNALS.contains(t.trim().toLowerCase()))
+            .anyMatch(t -> countKeyword(safeTitle, t) > 0);
         boolean isSparseBody = safeBody == null || safeBody.length() < 400;
 
         double bonus = 0.0;
