@@ -14,22 +14,66 @@ import java.util.Set;
 import java.util.SortedMap;
 
 /**
+<<<<<<< HEAD
 - Lingua 全語系自動偵測與多路檢索擴充模組 (QueryExpander)：
 - 剔除易抓回社會新聞的單獨「恐怖」後綴，改為針對中文輸入產生：
 - 1. expandedQuery（關鍵詞 + 恐怖電影）
 - 2. horrorShortQuery（關鍵詞 + 恐怖片）
 - 3. movieFallbackQuery（關鍵詞 + 電影）
 - 三路互補召回後統一交由 WebPage 權重矩陣重新計分排序。
+=======
+ * Lingua 全語系自動偵測與多路檢索擴充模組 (QueryExpander)：
+ * 剔除易抓回社會新聞的單獨「恐怖」後綴，改為針對中文輸入產生：
+ * 1. expandedQuery（關鍵詞 + 恐怖電影）
+ * 2. horrorShortQuery（關鍵詞 + 恐怖片）
+ * 3. movieFallbackQuery（關鍵詞 + 電影）
+ * 三路互補召回後統一交由 WebPage 權重矩陣重新計分排序。
+ *
+ * <p><b>主要工作：</b>
+ * <ol>
+ *   <li>{@link #detectAndExpand}：清理輸入、判斷語言、產生要給 Tavily 的搜尋字串；</li>
+ *   <li>{@link #extractScoringTerms}：把查詢拆成計分用的詞，交給 WebPage 判斷「網頁有沒有提到查詢」。</li>
+ * </ol>
+ *
+ * <p><b>語言判斷順序（由快到慢）：</b>
+ * <ol>
+ *   <li>看文字系統：出現韓文、日文假名、泰文、西里爾字母、阿拉伯字母，直接判定該語言；</li>
+ *   <li>只有英文字母、數字、連字號 → 英文；</li>
+ *   <li>其他交給 Lingua（N-gram 統計模型）計算各語言的信心值，最高且 &ge; 0.55 才採用；</li>
+ *   <li>都判斷不出來 → 「EN/ZH」：當成英文專有名詞，同時搜中英文。</li>
+ * </ol>
+ * 第 1、2 步可以避開 Lingua 對短字串容易判錯的問題（例如短英文片名被判成其他語言）。
+ *
+ * <p>注意：目前 SearchEngine 只用到 expandedQuery、horrorShortQuery、zhCompanionQuery；
+ * movieFallbackQuery 與 intentTargetQuery 有產生但沒有被使用。
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
  */
 // @Service 標記這是一個業務邏輯服務，由 Spring 管理並提供給 SearchEngine 進行查詢前處理
 @Service
 public class QueryExpander {
 
+<<<<<<< HEAD
     // 語言偵測信心門檻（0.0 ~ 1.0）：Lingua 判斷的信心度必須大於等於 0.55 才採信，否則走雙語備援策略
     private static final double CONFIDENCE_THRESHOLD = 0.55;
 
     // 封裝「語言偵測與查詢擴充結果」的不可變資料載體（Record）：
     // 一次打包語言代碼、畫面顯示標籤，以及最多 5 條不同角度的擴充搜尋字串，交給 SearchEngine 多路並發查詢
+=======
+    /** Lingua 信心值門檻：最高的語言信心值要 &ge; 0.55 才採用，否則當作 EN/ZH 處理 */
+    private static final double CONFIDENCE_THRESHOLD = 0.55;
+
+    /**
+     * 查詢分析結果。
+     *
+     * @param langCode           語言代碼，例如 ZH、EN、JA；判斷不出來時為 EN/ZH；空查詢為 AUTO
+     * @param langLabel          顯示在畫面上的語言名稱
+     * @param expandedQuery      主要搜尋字串：「關鍵詞 + 該語言的恐怖電影」；查詢本身已有恐怖語境時就是關鍵詞本身
+     * @param horrorShortQuery   中文專用第二組：「關鍵詞 恐怖片」；非中文或已有恐怖語境時為空字串
+     * @param zhCompanionQuery   英文專用中文組：「關鍵詞 恐怖電影」，讓英文查詢也能找到中文網頁；非英文時為空字串
+     * @param movieFallbackQuery 「關鍵詞 + 電影」（目前沒有被使用）
+     * @param intentTargetQuery  觀看意圖查詢，例如「"《咒》" 線上看」（目前沒有被使用）
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public record DetectedQuery(
         String langCode,            // 語言代碼（如 ZH, EN, JA, KO）
         String langLabel,           // 顯示在前端介面上的語言狀態標籤
@@ -40,7 +84,11 @@ public class QueryExpander {
         String intentTargetQuery    // 意圖精準查詢（當偵測到「線上看」時，產生加引號的精確片源搜尋詞）
     ) {}
 
+<<<<<<< HEAD
     // 各國語言在前端介面顯示的名稱對照表
+=======
+    /** 各語言在畫面上顯示的名稱 */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private static final Map<Language, String> LANG_LABELS = Map.ofEntries(
         Map.entry(Language.CHINESE,    "繁體中文 · 三路影視恐怖召回"),
         Map.entry(Language.ENGLISH,    "English · 華語優先雙軌"),
@@ -59,7 +107,11 @@ public class QueryExpander {
         Map.entry(Language.ARABIC,     "العربية")
     );
 
+<<<<<<< HEAD
     // 各國語言對應的「恐怖電影」主力後綴詞表（把單純的片名或地點限定在恐怖電影領域內）
+=======
+    /** 各語言的「恐怖電影」，接在關鍵詞後面組成 expandedQuery */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private static final Map<Language, String> HORROR_SUFFIX = Map.ofEntries(
         Map.entry(Language.CHINESE,    "恐怖電影"),
         Map.entry(Language.ENGLISH,    "horror movie"),
@@ -78,7 +130,11 @@ public class QueryExpander {
         Map.entry(Language.ARABIC,     "فيلم رعب")
     );
 
+<<<<<<< HEAD
     // 各國語言對應的「純電影」備援後綴詞表（用來撈取偏懸疑、驚悚或未被貼上「恐怖」標籤的作品）
+=======
+    /** 各語言的「電影」，組成 movieFallbackQuery */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private static final Map<Language, String> MOVIE_ONLY_SUFFIX = Map.ofEntries(
         Map.entry(Language.CHINESE,    "電影"),
         Map.entry(Language.ENGLISH,    "電影 movie"),
@@ -97,10 +153,22 @@ public class QueryExpander {
         Map.entry(Language.ARABIC,     "فيلم")
     );
 
+<<<<<<< HEAD
     // Lingua 離線語言偵測器實例
     private LanguageDetector detector;
 
     // @PostConstruct 讓 Spring 啟動時自動載入語言模型（只建一次，重複使用）
+=======
+    /** Lingua 語言偵測器，啟動時建立一次後重複使用 */
+    private LanguageDetector detector;
+
+    /**
+     * Spring 建立這個元件後自動呼叫（{@code @PostConstruct}），初始化 Lingua。
+     *
+     * <p>只載入 15 種語言，並使用低精確度模式（withLowAccuracyMode）：
+     * 少載入語言模型可以大幅減少記憶體和啟動時間，對短查詢的準確度影響不大。
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     @PostConstruct
     public void initDetector() {
         this.detector = LanguageDetectorBuilder.fromLanguages(
@@ -114,9 +182,20 @@ public class QueryExpander {
             .build();
     }
 
+<<<<<<< HEAD
     // =========================================================================
     // 核心入口方法：清洗輸入 -> 判斷語系 -> 產生多路擴充搜尋字串
     // =========================================================================
+=======
+    /**
+     * 分析查詢並產生搜尋字串。
+     *
+     * <p>流程：清理輸入 → 短英文名稱加引號 → 依「語言判斷順序」（見類別說明）決定語言 → 組出各組搜尋字串。
+     *
+     * @param input 使用者輸入
+     * @return 分析結果；輸入為空或被判定為注入字串時，回傳各欄位皆為空的結果（SearchEngine 會直接回傳無結果）
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public DetectedQuery detectAndExpand(String input) {
         // 1. 先清理特殊符號與惡意程式碼片段
         String clean = sanitize(input);
@@ -124,7 +203,11 @@ public class QueryExpander {
             return new DetectedQuery("AUTO", "Universal", "", "", "", "", "");
         }
 
+<<<<<<< HEAD
         // 2. 若是 2~10 字的純英文/數字短詞（如 "It", "Saw", "M3GAN"），自動加上雙引號做精確比對
+=======
+        // 短英文名稱加引號做精確搜尋，例如 Us → "Us"，避免搜到一般用法的 us
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         String searchSubject = formatExactEntityIfShortLatin(clean);
 
         // 3. 第一道快速判斷：透過 Unicode 字元區塊直接辨識獨特文字（韓文、日文假名、泰文、俄文、阿拉伯文）
@@ -139,7 +222,11 @@ public class QueryExpander {
             return buildDetectedResult(Language.ENGLISH, clean, searchSubject);
         }
 
+<<<<<<< HEAD
         // 5. 第三道判斷：交給 Lingua 統計模型計算各語言信心分數（主要用來區分中文、西班牙文、法文、印尼文等）
+=======
+        // 交給 Lingua：回傳依信心值排序的各語言，取第一名
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         SortedMap<Language, Double> confidences = detector.computeLanguageConfidenceValues(clean);
         if (!confidences.isEmpty()) {
             Language topLang = confidences.firstKey();
@@ -151,7 +238,11 @@ public class QueryExpander {
             }
         }
 
+<<<<<<< HEAD
         // 6. 最終保底策略：當輸入太短或無法確定語言（例如專有名詞縮寫 "A24"），同時啟動「英文 + 繁體中文」雙軌查詢
+=======
+        // 判斷不出語言：當成英文專有名詞，同時準備英文與中文搜尋字串
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
         return new DetectedQuery(
             "EN/ZH",
             "英文專有名詞 · 華語優先",
@@ -163,12 +254,33 @@ public class QueryExpander {
         );
     }
 
+<<<<<<< HEAD
     // 快捷方法：只取得擴充後的主要搜尋字串
+=======
+    /**
+     * 只取主要搜尋字串（目前專案中沒有被呼叫）。
+     *
+     * @param input 使用者輸入
+     * @return expandedQuery
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public String expandNative(String input) {
         return detectAndExpand(input).expandedQuery();
     }
 
+<<<<<<< HEAD
     // 將使用者輸入拆解成「計分關鍵詞清單」（包含完整字串 + 空白分隔的各個子詞），供 WebPage 算分使用
+=======
+    /**
+     * 產生計分用的查詢詞：完整查詢 + 用空白切開的每個詞，去除重複並保留順序。
+     *
+     * <p>例：「咒怨 線上看」→ [咒怨 線上看, 咒怨, 線上看]。
+     * 中文沒有空白時只會有完整查詢一個詞；單字比對等細節由 WebPage 處理。
+     *
+     * @param input 使用者輸入
+     * @return 查詢詞清單；輸入為空時回傳空清單
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     public List<String> extractScoringTerms(String input) {
         Set<String> terms = new LinkedHashSet<>();
         String clean = sanitize(input);
@@ -183,9 +295,23 @@ public class QueryExpander {
         return new ArrayList<>(terms);
     }
 
+<<<<<<< HEAD
     // =========================================================================
     // 依據偵測到的語言，組裝多路搜尋查詢字串
     // =========================================================================
+=======
+    /**
+     * 依語言組出各組搜尋字串。
+     *
+     * <p>「已有恐怖語境」（查詢本身含恐怖、horror、線上看、影評等字）時不再加後綴，
+     * 避免變成「恐怖片 恐怖電影」這種重複的查詢。
+     *
+     * @param lang          判斷出的語言
+     * @param rawClean      清理後的輸入
+     * @param searchSubject 搜尋主題（短英文名稱已加引號）
+     * @return 分析結果
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private DetectedQuery buildDetectedResult(Language lang, String rawClean, String searchSubject) {
         String code = lang.getIsoCode639_1().toString().toUpperCase();
         String label = LANG_LABELS.getOrDefault(lang, lang.name());
@@ -216,8 +342,18 @@ public class QueryExpander {
         return new DetectedQuery(code, label, horrorQuery, horrorShortQuery, zhCompanion, movieFallback, intentTargetQuery);
     }
 
+<<<<<<< HEAD
     // 針對「找片源／線上看」意圖打造精準搜尋詞：
     // 把「線上看、哪裡看」等字眼剝離出純片名後，加上雙引號強制搜尋引擎精確匹配該片名
+=======
+    /**
+     * 觀看意圖查詢：查詢含「線上看 / 哪裡看 / 串流 / watch」時，去掉這些字取出片名，
+     * 組成「"《片名》" 線上看」或「"片名" streaming」。目前產生後沒有被 SearchEngine 使用。
+     *
+     * @param rawClean 清理後的輸入
+     * @return 意圖查詢；沒有觀看意圖時回傳空字串
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String buildIntentTargetQuery(String rawClean) {
         String lower = rawClean.toLowerCase();
         boolean isWatchIntent = lower.contains("線上看") || lower.contains("哪裡看")
@@ -231,8 +367,17 @@ public class QueryExpander {
         return hasCjk ? ("\"《" + coreTitle + "》\" 線上看") : ("\"" + coreTitle + "\" streaming");
     }
 
+<<<<<<< HEAD
     // 短英文實體精確化：
     // 若使用者輸入 2~10 個字元的純英數字（例如 "It"、"Us"、"Nope"、"M3GAN"），加上雙引號避免被當成一般英文介系詞或代名詞
+=======
+    /**
+     * 2–10 個英數字的輸入加上雙引號，讓搜尋引擎做精確比對。
+     *
+     * @param text 輸入
+     * @return 加引號或原樣的字串
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String formatExactEntityIfShortLatin(String text) {
         if (text.matches("^[A-Za-z0-9]{2,10}$")) {
             return "\"" + text + "\"";
@@ -240,7 +385,18 @@ public class QueryExpander {
         return text;
     }
 
+<<<<<<< HEAD
     // 透過字元的 Unicode 編碼區段，零延遲辨識具有「排他性文字系統」的語言
+=======
+    /**
+     * 用文字系統直接判斷語言：韓文、日文假名、泰文、西里爾字母（俄文）、阿拉伯字母都是該語言專用的，
+     * 只要出現一個字就能確定，不需要 Lingua。
+     * 中文漢字不在這裡判斷，因為日文也用漢字。
+     *
+     * @param text 輸入
+     * @return 判斷出的語言；沒有專用文字時回傳 null
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private Language detectUniqueScript(String text) {
         for (int i = 0; i < text.length(); i++) {
             Character.UnicodeBlock block = Character.UnicodeBlock.of(text.charAt(i));
@@ -270,7 +426,18 @@ public class QueryExpander {
         return null;
     }
 
+<<<<<<< HEAD
     // 判斷使用者輸入的字串是否已經包含「恐怖、鬼片、影評、線上看」等影視語境詞
+=======
+    /**
+     * 查詢本身是否已經有恐怖或影視語境（含後綴本身、各語言的「恐怖」、或線上看、影評、wiki 等字）。
+     * 有的話就不再加「恐怖電影」後綴。
+     *
+     * @param text   輸入
+     * @param suffix 該語言的恐怖電影後綴
+     * @return 是否已有語境
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private boolean alreadyHasHorrorContext(String text, String suffix) {
         String lower = text.toLowerCase();
         return lower.contains(suffix.toLowerCase())
@@ -296,9 +463,25 @@ public class QueryExpander {
             || lower.contains("watch");
     }
 
+<<<<<<< HEAD
     // =========================================================================
     // 輸入清洗與安全防護（Sanitization）：過濾程式碼注入與干擾符號
     // =========================================================================
+=======
+    /**
+     * 清理輸入，防止注入攻擊並移除雜訊。
+     *
+     * <ol>
+     *   <li>含程式碼特徵（大括號、分號、&lt;script&gt;、SQL 的 select ... from 等）→ 視為惡意輸入，回傳空字串；</li>
+     *   <li>前後沒有英文字母的連字號換成空白（保留 ju-on 這類片名的連字號）；</li>
+     *   <li>只保留各國文字、數字、空白和連字號，其他符號換成空白；</li>
+     *   <li>合併連續空白，最多保留 50 個字。</li>
+     * </ol>
+     *
+     * @param input 原始輸入
+     * @return 清理後的字串；null 或惡意輸入時回傳空字串
+     */
+>>>>>>> 7e79fe0097e97e5391d6ec278a54ef833609fefd
     private String sanitize(String input) {
         if (input == null) return "";
         String trimmed = input.trim();

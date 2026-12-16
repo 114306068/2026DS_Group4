@@ -9,24 +9,68 @@ import java.util.List;
 /**
  * 關鍵字權重表 (Singleton，由 Spring @Component 管理)
  * 收錄中英文與全球主要恐怖片大國語系（韓、日、泰、印尼、西、法、德、俄）的 FilmList 與 HorrorList
+ *
+ * <p><b>用途：</b>WebPage 計分時逐一檢查這裡的每個 {@link Keyword}，
+ * 看它在網頁標題、內文各出現幾次，再乘上權重。RelativeKeywordExtractor 也會用它找出網頁裡的高頻實體詞。
+ *
+ * <p><b>五組關鍵字：</b>
+ * <table border="1">
+ *   <tr><th>組別</th><th>分類</th><th>權重</th><th>標題一次 / 內文一次</th></tr>
+ *   <tr><td>影視基礎詞（電影、影評、netflix…）</td><td>FILM</td><td>1.0</td><td>5.0 / 2.0</td></tr>
+ *   <tr><td>核心恐怖詞（恐怖、鬼片、驅魔…）</td><td>HORROR</td><td>1.5</td><td>7.5 / 3.0</td></tr>
+ *   <tr><td>弱驚悚延伸詞（災難、生存、末日…）</td><td>HORROR</td><td>0.35</td><td>1.75 / 0.7</td></tr>
+ *   <tr><td>經典片名、導演、片廠（咒、溫子仁、A24…）</td><td>HORROR</td><td>1.5</td><td>7.5 / 3.0</td></tr>
+ *   <tr><td>負面雜訊詞（小鴨、博弈、購物網…）</td><td>NEGATIVE</td><td>-15.0</td><td>每次 -15</td></tr>
+ * </table>
+ *
+ * <p>權重 &ge; 1 的恐怖詞算進 WebPage 的「核心恐怖分」，可以觸發第一層評分；
+ * 權重 0.35 的弱驚悚詞只算「次要驚悚分」，不能單獨讓網頁進第一層。
+ *
+ * <p>Keyword 有 ENTITY 分類，但目前這裡沒有任何 ENTITY 關鍵字，片名與人名都歸在 HORROR。
+ *
+ * <p>Spring 啟動時只建立一個實例（單例），所有執行緒共用；建立後由 {@link #getKeywords} 以唯讀清單提供，
+ * 所以多執行緒同時讀取是安全的。
  */
 @Component
 public class KeywordList {
 
+    /** 所有關鍵字（建構時填好，之後只讀不寫） */
     private final List<Keyword> keywords = new ArrayList<>();
 
+    /** 建構時載入預設的五組關鍵字 */
     public KeywordList() {
         initDefaultKeywords();
     }
 
+    /**
+     * 加入一個關鍵字。只在建構時由 {@link #initDefaultKeywords} 使用。
+     *
+     * @param keyword 關鍵字
+     */
     public void add(Keyword keyword) {
         keywords.add(keyword);
     }
 
+    /**
+     * 取得所有關鍵字。
+     *
+     * @return 唯讀清單：外部不能新增或刪除，避免計分途中被改動
+     */
     public List<Keyword> getKeywords() {
         return Collections.unmodifiableList(keywords);
     }
 
+    /**
+     * 載入預設關鍵字，分五組依序加入（各組權重見類別說明）。
+     *
+     * <p>注意事項：
+     * <ul>
+     *   <li>英文詞用整字比對（見 WebPage.countKeyword），所以 "it"、"us" 這類片名不會命中 "with"、"bus"，
+     *       但仍可能命中一般句子裡的 it / us；</li>
+     *   <li>單一中文字的片名（例如「咒」「牠」）會命中所有含這個字的文字，例如「詛咒」也會算到「咒」；</li>
+     *   <li>「推薦」放在弱驚悚組（0.35），因為它常出現在一般網頁的側欄，權重太高會誤加分。</li>
+     * </ul>
+     */
     private void initDefaultKeywords() {
         // 1. FilmList (多語系電影語境基礎詞彙，基礎權重 1.0，搭配計分公式標題×5、內文×2)
         String[] filmWords = {

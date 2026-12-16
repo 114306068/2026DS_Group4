@@ -25,6 +25,10 @@ import java.util.regex.Pattern;
  * <p>所有方法遇到 null 或錯誤都回傳空值（null Document、空字串、空清單），不會丟出例外。
  * 前端渲染 (SPA) 的網站或有防爬蟲機制的網站，常常抓不到內容或連結；
  * 這時 SearchEngine 會改用 Tavily site: 搜尋補子網頁。
+ *
+ * <p><b>在流程中的位置：</b>TavilyQuery 只給網址、標題和一小段摘要；
+ * SearchEngine 拿這些網址呼叫本類別抓整頁 HTML（逾時 0.75 秒），補上整頁內文與子連結。
+ * 抓不到時，該網頁就只用 Tavily 的摘要計分，搜尋結果照樣會出現。
  */
 @Service
 public class HTMLHandler {
@@ -70,6 +74,8 @@ public class HTMLHandler {
     public Document fetch(String url, int timeoutMs) {
         if (url == null || url.isBlank()) return null;
         try {
+            // userAgent：假裝成一般瀏覽器；Accept-Language：要求繁中優先
+            // ignoreHttpErrors：404 / 500 也回傳內容，不丟例外
             return Jsoup.connect(url)
                 .userAgent(USER_AGENT)
                 .header("Accept-Language", "zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7")
@@ -180,13 +186,16 @@ public class HTMLHandler {
         Set<String> seenUrls = new LinkedHashSet<>();
         String normalizedBase = normalizeUrl(baseUrl);
 
+        // 依 HTML 出現順序逐一檢查所有 <a href>，收滿 limit 個就停
         Elements allLinks = doc.select("a[href]");
         for (Element link : allLinks) {
             if (results.size() >= limit) break;
 
+            // absUrl：把相對路徑（例如 /news/123）轉成完整網址；不是 http(s) 的跳過
             String absUrl = link.absUrl("href").trim();
             if (absUrl.isEmpty() || !absUrl.startsWith("http")) continue;
 
+            // 去掉 # 與結尾斜線後，排除：連回主網頁自己、已收錄過、雜訊連結（圖片、PDF、mailto 等）
             String cleanUrl = normalizeUrl(absUrl);
             if (cleanUrl.equals(normalizedBase) || seenUrls.contains(cleanUrl)) continue;
             if (NOISE_PATH_PATTERN.matcher(cleanUrl).find()) continue;

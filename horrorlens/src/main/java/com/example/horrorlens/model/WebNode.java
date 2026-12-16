@@ -60,6 +60,13 @@ public class WebNode {
      *   <li>葉節點：nodeScore = 自身分數；</li>
      *   <li>非葉節點：nodeScore = 自身分數 + 0.5 × Σ 子節點分數。</li>
      * </ol>
+     * 結果四捨五入到小數第一位。
+     *
+     * <p>例：主網頁 60 分、兩個子網頁各 20 分 → 60 + 0.5 × (20 + 20) = 80。
+     *
+     * <p>注意：這個方法會重新呼叫每個節點的 {@code page.computeScore}，
+     * 子網頁也會被當成主網頁用完整公式重算，而不是用 computeSubPageScore 的分數。
+     * 目前 SearchEngine 是在加入子網頁「之前」呼叫，所以實際上只算到根節點自己。
      *
      * @param keywordList 關鍵字權重表
      * @param queryTerms  使用者查詢拆出的計分詞
@@ -80,6 +87,7 @@ public class WebNode {
 
     /**
      * 計算此節點在樹中的深度（根節點為 0），做法是一路往父節點走到根為止。
+     * 目前專案中沒有被呼叫。
      *
      * @return 節點深度
      */
@@ -120,6 +128,9 @@ public class WebNode {
 
     /**
      * 供 {@code AiReranker} 將 AI 相關度與規則分數融合後的最終恐怖指數寫回根節點。
+     *
+     * <p>寫入的值是「規則分 × AI 倍數」（AI 0–4 分乘 0.22、5 分以上乘 0.30 + 0.90 × AI/10、漏評乘 0.65）。
+     * 寫入後 WebTree.getScore() 與 getRuleScore() 都會回傳這個新值。
      *
      * @param nodeScore 融合後的最終恐怖指數
      */

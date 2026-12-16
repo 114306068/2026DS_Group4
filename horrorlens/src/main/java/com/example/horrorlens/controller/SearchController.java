@@ -93,17 +93,22 @@ public class SearchController {
     ) {
         model.addAttribute("query", query);
 
+        // 有輸入查詢才搜尋；沒有的話只顯示首頁
         if (query != null && !query.trim().isEmpty()) {
             String trimmedQuery = query.trim();
+            // 1. 偵測語言（只用來顯示在畫面上；search 內部會自己再分析一次）
             QueryExpander.DetectedQuery detected = searchEngine.analyzeQuery(trimmedQuery);
+            // 2. 執行搜尋，3. 從結果萃取最多 8 個相關關鍵字
             List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
             List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, trimmedQuery, 8);
 
+            // 4. 有搜到東西才記進自動補全記憶池，避免把打錯字的查詢也推薦給別人
             if (!trees.isEmpty()) {
                 learnedQueries.add(trimmedQuery);
                 learnedQueries.addAll(relativeKeywords);
             }
 
+            // 5. 把資料交給 Thymeleaf 樣板 index.html 顯示
             model.addAttribute("trees", trees);
             model.addAttribute("relativeKeywords", relativeKeywords);
             model.addAttribute("detectedLangCode", detected.langCode());
@@ -136,6 +141,7 @@ public class SearchController {
             return List.of();
         }
 
+        // 同樣的輸入直接回傳上次的建議
         String cacheKey = clean.toLowerCase();
         if (suggestCache.containsKey(cacheKey)) {
             return suggestCache.get(cacheKey);
@@ -188,6 +194,7 @@ public class SearchController {
             }
         }
 
+        // LinkedHashSet 已去除重複並保留加入順序，最多取 6 筆存入快取
         List<String> finalList = new ArrayList<>(results).subList(0, Math.min(results.size(), 6));
         suggestCache.put(cacheKey, finalList);
         return finalList;

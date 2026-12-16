@@ -21,6 +21,17 @@ import java.util.Set;
  * 策展導讀與延伸搜尋詞。未啟用 AI 或 AI 呼叫失敗時，這些欄位都維持 null / 空清單。
  *
  * <p>{@link #visited} 記錄這棵樹已經看過的網址，避免同一個網址被重複加成子網頁。
+ *
+ * <p><b>資料放在哪裡：</b>
+ * <pre>
+ * WebTree
+ *  ├─ getScore()        → root.nodeScore（樹的總分，畫面上的「恐怖指數」）
+ *  ├─ aiScore、aiReason… → 本類別自己存的 AI 結果
+ *  └─ root : WebNode
+ *       ├─ page : WebPage        （主網頁的網址、標題、摘要、內文）
+ *       └─ children : WebNode[]  （最多 2 個子網頁）
+ * </pre>
+ * 畫面上一張結果卡片就是一棵 WebTree。
  */
 public class WebTree {
 
@@ -52,7 +63,12 @@ public class WebTree {
      * <p>做法：把所有分數 &gt; 0 的候選放進最大堆積 (Max-Heap)，依網頁自身分數由高到低排序，
      * 再依序 poll 出前 {@value #KEEP_LIMIT} 名。分數為 0 的候選直接忽略。
      *
+     * <p><b>為什麼用 PriorityQueue：</b>這裡只需要「前 {@value #KEEP_LIMIT} 名」，不需要把所有候選完整排好。
+     * 最大堆積每次 poll 都能取出目前最大值，取 k 次就停，不用像完整排序那樣把剩下的也排完；
+     * 相對地，Ranker 那邊要把所有主網頁全部排好順序，適合用完整排序（例如 List.sort 的 TimSort）。
+     *
      * <p>注意：本方法不會重新計算樹的總分，呼叫後若要讓子網頁影響總分需再呼叫 {@link #computeScore}。
+     * 目前 SearchEngine 是先算總分、後加子網頁，所以子網頁只用於畫面顯示，不影響排名。
      *
      * @param candidates 已計好分數的候選子節點；null 或空清單時不做任何事
      */
@@ -88,7 +104,13 @@ public class WebTree {
     }
 
     /**
-     * @return 樹的總分（根節點 nodeScore），Ranker 依此由高到低排序
+     * 樹的總分，也就是畫面上顯示的「恐怖指數」。
+     *
+     * <p>一開始是規則分數（{@link #computeScore} 算出）；有開 AI 時，
+     * AiReranker 會用 {@code root.setNodeScore(...)} 把它改成「規則分 × AI 倍數」，
+     * 之後的排序與顯示都用改過的值。
+     *
+     * @return 根節點的 nodeScore
      */
     public double getScore() {
         return root.getNodeScore();
@@ -98,16 +120,22 @@ public class WebTree {
 
     /** AI 給的相關度 0–10 分；未評分時為 null */
     private Integer aiScore;
-    /** AI 給的一句話理由（已加上子類型標籤與劇透警告）；未評分時為 null */
+    /** AI 給的一句話點評；未評分時為 null */
     private String aiReason;
-    /** AI 分數與規則分數加權後的混合分數 (0–1)；未經 AI 排序時為 null */
+    /**
+     * 混合分數 (0–1)：0.8 × AI 分數/10 + 0.2 × 規則分數/最高規則分數；AI 給 0–4 分時再乘 0.2。
+     * 目前只在恐怖指數相同時當第二排序鍵。未經 AI 排序時為 null。
+     */
     private Double blendedScore;
     /** AI 策展導讀（只會設定在 AI 排序後的第一名上） */
     private String aiCuratorSummary;
     /** AI 建議的延伸搜尋詞（只會設定在 AI 排序後的第一名上） */
     private List<String> aiSuggestedRefinements = new ArrayList<>();
 
-    /** 規則計分 (TreeScore)，與 getScore() 相同，供 AI 混合排序時明確取用 */
+    /**
+     * 規則計分 (TreeScore)，與 getScore() 讀的是同一個值（根節點 nodeScore）。
+     * <p>注意：AiReranker 改寫 nodeScore 之後，這裡回傳的就是 AI 調整後的分數，不再是原始規則分。
+     */
     public double getRuleScore() {
         return root.getNodeScore();
     }
