@@ -24,8 +24,8 @@ import java.util.Map;
 /**
  * AI 語意重排與離題降級模組 (AiReranker)：
  * 1. 評審池擴大至 25 筆（maxTokens = 3200），確保所有 Tavily 召回結果皆能進入 AI 語意評估；
- * 2. 明確區分「正規影劇新聞／外文原名報導（如《The Golden Fork》/《叉子》）」與「免洗搬運站／標籤聚合頁」；
- * 3. 低相關結果（aiScore <= 4）給予大幅降分并排至後方，交由前端自動收入「待定候補抽屜」。
+ * 2. 明確要求「查詢主題未命中」或「無意義亂碼輸入」一律給予 0~3 分，避免通用恐怖片單拿高分；
+ * 3. 最終清單嚴格依據融合後的恐怖指數 (WebTree::getScore) 由高到低排序，確保顯示分數與排名完全一致。
  */
 @Service
 public class AiReranker {
@@ -151,23 +151,27 @@ public class AiReranker {
                     blended *= 0.20;
                     tree.getRoot().setNodeScore(tree.getRuleScore() * 0.22);
                 } else {
-                    tree.getRoot().setNodeScore(tree.getRuleScore() * (0.35 + 0.85 * normAi));
+                    tree.getRoot().setNodeScore(tree.getRuleScore() * (0.30 + 0.90 * normAi));
                 }
                 tree.setAiResult(clampedScore, j.reason(), blended);
             } else {
                 double blended = 0.80 * 0.4 + 0.20 * normRule;
+                tree.getRoot().setNodeScore(tree.getRuleScore() * 0.65);
                 tree.setAiResult(null, null, blended);
             }
         }
 
-        List<WebTree> rerankedHead = new ArrayList<>(head);
-        rerankedHead.sort(Comparator.comparingDouble(WebTree::getBlendedScore).reversed());
-
         List<WebTree> merged = new ArrayList<>(trees.size());
-        merged.addAll(rerankedHead);
+        merged.addAll(head);
         if (trees.size() > headCount) {
             merged.addAll(trees.subList(headCount, trees.size()));
         }
+
+        // 嚴格依據最終顯示的「恐怖指數 (WebTree::getScore)」由高到低排序，確保畫面分數與名次完全一致
+        merged.sort(
+            Comparator.comparingDouble(WebTree::getScore).reversed()
+                .thenComparing(Comparator.comparingDouble(WebTree::getBlendedScore).reversed())
+        );
 
         attachCuratorMetaToTop(merged, analysis.curatorSummary(), analysis.suggestedRefinements());
         return merged;
@@ -190,10 +194,13 @@ public class AiReranker {
         try {
             StringBuilder promptBuilder = new StringBuilder();
             promptBuilder.append("使用者搜尋關鍵字：").append(escapeXml(query)).append("\n\n");
-            promptBuilder.append("請以恐怖/驚悚電影專業策展人的角度，逐一評估以下候選網頁與「恐怖/驚悚電影檢索」及使用者查詢意圖的相關程度（0~10分）：\n");
-            promptBuilder.append("- 8~10分：高度精準的目標電影專頁、正規影劇新聞報導（包含使用外文原名報導該片，如《The Golden Fork》/《叉子》）、正版串流頁面或深度影評。\n");
-            promptBuilder.append("- 5~7分：相關子類型電影或影人討論，具備一定參考價值。\n");
-            promptBuilder.append("- 0~4分：完全無關（如餐廳、社會新聞、購物廣告）、內容農場搬運百科、標籤聚合列表頁，或未提及查詢主題的通用「十大恐怖片單/劇本教學」。\n\n");
+            promptBuilder.append("請以恐怖/驚悚電影專業策展人的角度，逐一評估以下候選網頁與「使用者查詢主題」及「恐怖/驚悚電影檢索」的雙重相關程度（0~10分）：\n");
+            promptBuilder.append("- 8~10分：高度精準命中使用者查詢主題的目標電影專頁、正規影劇新聞報導（包含外文原名報導，如《The Golden Fork》/《叉子》）、正版串流頁面或深度影評。\n");
+            promptBuilder.append("- 5~7分：確實與使用者查詢主題相關的衍生討論、導演/演員作品或同系列恐怖片情報。\n");
+            promptBuilder.append("- 0~4分：凡符合以下任一情況者一律給 0~3 分（嚴禁給 5 分以上）：\n");
+            promptBuilder.append("  (1) 使用者輸入為無意義亂碼/隨機字元（如 t8 y7），無法對應任何真實電影或主題；\n");
+            promptBuilder.append("  (2) 候選網頁完全未提及使用者查詢的電影或主題（例如僅為一般「80年代恐怖片單」、「其他電影影評」或「劇本寫作教學」）；\n");
+            promptBuilder.append("  (3) 非影視內容（餐廳、社會新聞、購物廣告）、內容農場搬運百科或標籤聚合列表頁。\n\n");
             promptBuilder.append("請同時給出一句繁體中文點評理由 (reason)、整體午夜策展導讀 (curatorSummary)，以及 2~4 個延伸探索關鍵詞 (suggestedRefinements)。\n");
             promptBuilder.append("請嚴格只輸出 JSON 格式，不要任何多餘文字：\n");
             promptBuilder.append("{\"curatorSummary\":\"...\",\"suggestedRefinements\":[\"詞1\",\"詞2\"],\"items\":[{\"index\":0,\"url\":\"...\",\"score\":9,\"reason\":\"...\"}]}\n\n");

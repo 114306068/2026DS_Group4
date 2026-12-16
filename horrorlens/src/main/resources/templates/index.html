@@ -132,26 +132,6 @@
         }
 
         .horror-search-box:focus-within {
-            border-color: #dc2626;
-            box-shadow: 0 0 30px rgba(220, 38, 38, 0.35), 0 12px 32px -8px rgba(0, 0, 0, 0.85);
-        }
-
-        .reel-card {
-            background: linear-gradient(180deg, #1b1b24 0%, #15151d 100%);
-            border: 1px solid #2e2e3b;
-            border-left: 4px solid #991b1b;
-            box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-            transition: transform 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
-        }
-
-        .reel-card:hover {
-            transform: translateY(-2px);
-            border-color: #5c2020;
-            border-left-color: #ef4444;
-            box-shadow: 0 14px 30px -8px rgba(185, 28, 28, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-        }
-
-        .horror-search-box:focus-within {
             border-color: #b91c1c;
             box-shadow: 0 0 28px rgba(185, 28, 28, 0.35), 0 10px 30px -10px rgba(0, 0, 0, 0.95);
         }
@@ -388,7 +368,7 @@
             </p>
         </section>
 
-        <!-- 社會責任與危機關懷介入橫幅（偵測到自傷、霸凌、家暴等敏感詞時自動柔和浮現，不阻斷正常影視檢索） -->
+        <!-- 社會責任與危機關懷介入橫幅 -->
         <section id="careBanner" class="hidden max-w-3xl mx-auto mb-6 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-sky-950/60 via-[#151c28] to-teal-950/50 border border-sky-700/60 shadow-lg shadow-sky-950/40">
             <div class="flex items-start gap-3.5">
                 <div class="w-10 h-10 rounded-full bg-sky-900/70 border border-sky-500/50 flex items-center justify-center text-sky-300 shrink-0 mt-0.5">
@@ -485,7 +465,7 @@
             </p>
         </div>
 
-        <!-- 查詢資訊列（Lingua 全語系自動偵測直接檢索） -->
+        <!-- 查詢資訊列 -->
         <section th:if="${query != null && !query.isEmpty()}" class="mb-6 p-4 rounded-xl bg-stone-900/60 border border-stone-800/90 text-xs sm:text-sm">
             <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-stone-800/80">
                 <div class="flex items-center gap-2 text-stone-300">
@@ -517,7 +497,7 @@
 
         <!-- ==================== 搜尋結果區 ==================== -->
         <section th:if="${trees != null && !trees.isEmpty()}" class="space-y-5">
-            <!-- AI 午夜策展人導讀卡片（當榜首帶有 aiCuratorSummary 時自動浮現） -->
+            <!-- AI 午夜策展人導讀卡片 -->
             <div th:if="${trees[0].aiCuratorSummary != null && !trees[0].aiCuratorSummary.isEmpty()}"
                  class="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-purple-950/45 via-[#181522] to-red-950/35 border border-purple-700/50 shadow-lg shadow-purple-950/30">
                 <div class="flex items-center justify-between gap-2 mb-2">
@@ -547,11 +527,20 @@
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-reel-mono text-stone-400 px-1">
-                <span>共篩選出 <strong id="primaryCountLabel" class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數排序）</span>
+                <span>共篩選出 <strong id="primaryCountLabel" class="text-stone-200" th:text="${trees.size()}">0</strong> 卷高關聯恐怖電影檔案（依恐怖指數由高到低排序）</span>
                 <span id="filterSummaryHint" class="text-stone-500">顯示全部分類</span>
             </div>
 
             <div id="categoryFilterBar" class="flex flex-wrap items-center gap-2 pb-1"></div>
+
+            <!-- 當全部候選皆為低關聯/低分時顯示友善提示，並統一收入下方待定抽屜 -->
+            <div id="noHighMatchNotice" class="hidden text-center p-7 rounded-2xl bg-stone-950/90 border border-amber-900/50">
+                <i class="fa-solid fa-film text-3xl text-amber-500/80 mb-2.5"></i>
+                <h3 class="font-horror-title text-lg font-bold text-stone-200 mb-1.5">未找到高度符合查詢主題的恐怖電影檔案</h3>
+                <p class="text-xs sm:text-sm text-stone-400">
+                    系統已自動將所有低相關度或低恐怖指數的候選結果收錄至下方「待定檔案」抽屜，您仍可點擊展開檢視。
+                </p>
+            </div>
 
             <article th:each="tree, iterStat : ${trees}"
                      th:data-url="${tree.root.page.url}"
@@ -584,7 +573,7 @@
                     </a>
                 </h2>
 
-                <!-- AI 評審一句話點評條（當有 aiReason 時顯示） -->
+                <!-- AI 評審一句話點評條 -->
                 <div th:if="${tree.aiReason != null && !tree.aiReason.isEmpty()}"
                      class="mb-2.5 px-3 py-1.5 rounded-lg bg-purple-950/25 border border-purple-900/40 text-xs text-purple-200/90 flex items-center gap-2">
                     <i class="fa-solid fa-robot text-purple-400 text-[11px] shrink-0"></i>
@@ -630,7 +619,7 @@
                 </div>
             </article>
 
-            <!-- 待定候補折疊切換列（當有低相關度結果時由 JS 自動顯示） -->
+            <!-- 待定候補折疊切換列 -->
             <div id="lowRelevanceDrawer" class="hidden pt-4">
                 <div class="relative flex items-center justify-center my-2">
                     <div class="border-t border-stone-800/90 w-full"></div>
@@ -639,7 +628,7 @@
                             onclick="CategoryFilterModule.toggleLowRelevance()"
                             class="relative z-10 shrink-0 mx-4 px-4 py-2 rounded-full bg-stone-900/95 hover:bg-stone-800 text-stone-400 hover:text-amber-300 border border-stone-700/80 hover:border-amber-700/60 text-xs font-reel-mono inline-flex items-center gap-2 transition-all cursor-pointer shadow-lg">
                         <i class="fa-solid fa-box-archive text-amber-500/80"></i>
-                        <span id="lowRelevanceBtnText">查看相關度相對較低的待定檔案 (0 卷)</span>
+                        <span id="lowRelevanceBtnText">查看相關度或分數較低的待定檔案 (0 卷)</span>
                         <i id="lowRelevanceChevron" class="fa-solid fa-chevron-down text-[10px] transition-transform"></i>
                     </button>
                     <div class="border-t border-stone-800/90 w-full"></div>
@@ -1181,12 +1170,12 @@
             let lowRelevanceExpanded = false;
 
             function isLowRelevanceCard(card) {
-                const ruleScore = parseFloat(card.dataset.score || '0');
+                const finalScore = parseFloat(card.dataset.score || '0');
                 const aiScore = parseInt(card.dataset.aiscore || '-1', 10);
-                if (aiScore >= 0) {
-                    return aiScore <= 4;
-                }
-                return ruleScore <= 38.0;
+                // 雙條件：AI 相關度過低 (<= 4) 或 最終恐怖指數過低 (<= 38.0) 一律送入待定候補抽屜
+                const isLowAi = (aiScore >= 0 && aiScore <= 4);
+                const isLowScore = (finalScore <= 38.0);
+                return isLowAi || isLowScore;
             }
 
             function toggleLowRelevance() {
@@ -1201,8 +1190,8 @@
                     chevron.style.transform = lowRelevanceExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
                 }
                 btnText.textContent = lowRelevanceExpanded
-                    ? `收合相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`
-                    : `查看相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
+                    ? `收合相關度或分數較低的待定檔案 (${lowRelevanceCards.length} 卷)`
+                    : `查看相關度或分數較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
             }
 
             function applyFilter(catKey) {
@@ -1238,28 +1227,32 @@
                     else highCards.push(c);
                 });
 
-                if (highCards.length > 0 && pendingCards.length > 0) {
-                    cards = highCards;
-                    lowRelevanceCards = pendingCards;
-                    const drawer = document.getElementById('lowRelevanceDrawer');
-                    const container = document.getElementById('lowRelevanceContainer');
-                    const btnText = document.getElementById('lowRelevanceBtnText');
-                    const primaryLabel = document.getElementById('primaryCountLabel');
+                cards = highCards;
+                lowRelevanceCards = pendingCards;
 
-                    if (drawer && container && btnText) {
-                        lowRelevanceCards.forEach(c => {
-                            const badge = c.querySelector('.pending-badge-slot');
-                            if (badge) badge.classList.remove('hidden');
-                            container.appendChild(c);
-                        });
-                        btnText.textContent = `查看相關度相對較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
-                        drawer.classList.remove('hidden');
-                    }
-                    if (primaryLabel) {
-                        primaryLabel.textContent = String(cards.length);
-                    }
-                } else {
-                    cards = allCards;
+                const drawer = document.getElementById('lowRelevanceDrawer');
+                const container = document.getElementById('lowRelevanceContainer');
+                const btnText = document.getElementById('lowRelevanceBtnText');
+                const primaryLabel = document.getElementById('primaryCountLabel');
+                const noHighNotice = document.getElementById('noHighMatchNotice');
+
+                if (pendingCards.length > 0 && drawer && container && btnText) {
+                    lowRelevanceCards.forEach(c => {
+                        const badge = c.querySelector('.pending-badge-slot');
+                        if (badge) badge.classList.remove('hidden');
+                        container.appendChild(c);
+                    });
+                    btnText.textContent = `查看相關度或分數較低的待定檔案 (${lowRelevanceCards.length} 卷)`;
+                    drawer.classList.remove('hidden');
+                }
+
+                if (primaryLabel) {
+                    primaryLabel.textContent = String(cards.length);
+                }
+
+                if (cards.length === 0 && pendingCards.length > 0) {
+                    bar.classList.add('hidden');
+                    if (noHighNotice) noHighNotice.classList.remove('hidden');
                 }
 
                 const counts = { all: cards.length, streaming: 0, social: 0, review: 0, wiki: 0, list: 0, other: 0 };
