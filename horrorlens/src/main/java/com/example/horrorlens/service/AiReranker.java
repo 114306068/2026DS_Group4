@@ -43,7 +43,7 @@ import java.util.concurrent.TimeUnit;
  * </ul>
  *
  * <p><b>3. 算出恐怖指數（0–100）：</b>100 ×（AI 比重 × AI 分數/10 + 規則比重 × 規則分/最高規則分）。
- * AI 比重預設 0.8。AI 判定無關（四捨五入後 4 分以下）再乘 0.4，前端會收進「待定檔案」區。
+ * AI 比重預設 0.6。AI 判定無關（四捨五入後 4 分以下）再乘 0.4，前端會收進「待定檔案」區。
  *
  * <p><b>4. AI 沒回應時快速退回規則排序：</b>
  * <ul>
@@ -98,7 +98,7 @@ public class AiReranker {
     private String anthropicBaseUrl;
 
     /** AI 在恐怖指數中的比重 0–1，其餘是規則分數 */
-    @Value("${ai.weight:0.8}")
+    @Value("${ai.weight:0.6}")
     private double aiWeight;
 
     /** 整體最多等 AI 幾秒 */
