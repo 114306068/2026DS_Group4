@@ -78,6 +78,19 @@ public class TavilyQuery {
      * @return 搜尋結果；沒有 Key、查詢為空或發生任何錯誤時回傳空清單
      */
     public List<WebPage> query(String searchQuery, int maxResults, String customApiKey) {
+        return query(searchQuery, maxResults, customApiKey, List.of());
+    }
+
+    /**
+     * 呼叫 Tavily 搜尋，並可限定只搜尋某些網域（例如只找正版串流平台）。
+     *
+     * @param searchQuery    搜尋字串
+     * @param maxResults     最多幾筆（會被限制在 1–20）
+     * @param customApiKey   使用者提供的 Key；null 或空字串時用預設 Key
+     * @param includeDomains 只搜尋這些網域；空清單代表不限制
+     * @return 搜尋結果；沒有 Key、查詢為空或發生任何錯誤時回傳空清單
+     */
+    public List<WebPage> query(String searchQuery, int maxResults, String customApiKey, List<String> includeDomains) {
         // 防呆檢查 1：若搜尋字串為空，直接回傳空清單，不浪費網路請求
         if (searchQuery == null || searchQuery.trim().isEmpty()) {
             return List.of();
@@ -103,6 +116,9 @@ public class TavilyQuery {
             payload.put("max_results", Math.max(1, Math.min(20, maxResults)));
             // 關閉 Tavily 內建的 AI 總結答案（因為本系統後續有自己的 Claude AI 策展人，可省下時間與額度）
             payload.put("include_answer", false);
+            if (!includeDomains.isEmpty()) {
+                payload.put("include_domains", includeDomains);
+            }
 
             // 3. 將標頭與資料本體打包成 HttpEntity，並發送 POST 請求取得回應
             HttpEntity<Map<String, Object>> request = new HttpEntity<>(payload, headers);

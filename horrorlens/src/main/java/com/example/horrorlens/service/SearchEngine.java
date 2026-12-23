@@ -51,6 +51,11 @@ public class SearchEngine {
     /** 搜尋結果快取的有效時間：15 分鐘 */
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
 
+    /** 串流平台專用搜尋最多取幾筆 */
+    private static final int STREAMING_RESULTS = 10;
+    /** 一般搜尋完成後，最多再等串流平台搜尋多久（毫秒） */
+    private static final long STREAMING_WAIT_MS = 2500L;
+
     /**
      * 一筆快取資料。
      *
@@ -142,14 +147,16 @@ public class SearchEngine {
     /**
      * 搜尋主流程（步驟見類別說明）。
      *
-     * @param rawQuery     使用者輸入的查詢
+     * @param userInput    使用者輸入的查詢（可以包含 emoji）
      * @param customApiKey 使用者在網頁上填的 Tavily API Key；null 或空字串代表用伺服器預設的 Key
      * @return 排序好的結果（最多 25 筆）；查詢為空時回傳空清單
      */
-    public List<WebTree> search(String rawQuery, String customApiKey) {
-        if (rawQuery == null || rawQuery.trim().isEmpty()) {
+    public List<WebTree> search(String userInput, String customApiKey) {
+        if (userInput == null || userInput.trim().isEmpty()) {
             return List.of();
         }
+        // 先把 emoji 翻成文字，後面的搜尋、補子網頁、AI 評分都用翻譯後的查詢
+        final String rawQuery = EmojiInterpreter.interpret(userInput);
 
         // ---- 1. 查快取 ----
         // 只有使用預設 Key 時才用快取：使用者自己的 Key 可能額度、結果不同，不共用
@@ -176,6 +183,13 @@ public class SearchEngine {
         // ---- 3. Tavily 搜尋，合併去重 ----
         // LinkedHashMap 保留加入順序；key 是正規化後的網址（見 canonicalUrlKey）
         Map<String, WebPage> mergedPages = new LinkedHashMap<>();
+
+        // 不管哪種情況，都另外同時搜一次「只限正版串流平台」，盡量找出可以直接播放的頁面（多用 1 次 Tavily 搜尋）
+        CompletableFuture<List<WebPage>> streamingFuture = CompletableFuture.supplyAsync(
+            () -> tavilyQuery.query(
+                queryExpander.buildStreamingQuery(rawQuery), STREAMING_RESULTS, customApiKey, WebPage.streamingDomains()
+            ), crawlerPool
+        );
 
         // 三種情況擇一（由 QueryExpander 產生的欄位決定）：
         // (a) 英文查詢（有 zhCompanionQuery）：同時搜「中文版：關鍵詞 恐怖電影」12 筆 +「英文版：關鍵詞 horror movie」8 筆
@@ -211,6 +225,18 @@ public class SearchEngine {
             // 情況 C（日、韓、泰等其他語言）：直接發送該語言專屬的擴充查詢（最多 20 筆）
             List<WebPage> primaryPages = tavilyQuery.query(detected.expandedQuery(), 20, customApiKey);
             for (WebPage p : primaryPages) mergePagePreferHigherTavilyScore(mergedPages, p);
+        }
+
+        // 併入串流平台的結果。限定網域後，平台上沒有這部片時 Tavily 會拿別的片來湊數，
+        // 所以只收「單一作品頁」，而且標題要有查詢詞或語意相關度夠高
+        try {
+            for (WebPage p : streamingFuture.get(STREAMING_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                if (p.isDirectlyPlayable() && isRelevantStreamingPage(p, scoringTerms)) {
+                    mergePagePreferHigherTavilyScore(mergedPages, p);
+                }
+            }
+        } catch (Exception ignored) {
+            // 逾時或失敗就只用一般搜尋的結果
         }
 
         // ---- 4. 平行建樹計分 ----
@@ -276,6 +302,13 @@ public class SearchEngine {
             searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), qualifiedResults));
         }
         return qualifiedResults;
+    }
+
+    /** 串流平台搜尋的結果是否真的和查詢有關：標題含任一查詢詞，或 Tavily 相關度 &ge; 0.5 */
+    private boolean isRelevantStreamingPage(WebPage page, List<String> scoringTerms) {
+        if (page.getTavilyScore() >= 0.5) return true;
+        String title = page.getTitle() == null ? "" : page.getTitle().toLowerCase();
+        return scoringTerms.stream().anyMatch(t -> title.contains(t.toLowerCase()));
     }
 
     // =========================================================================
@@ -391,7 +424,10 @@ public class SearchEngine {
                 List<HTMLHandler.LinkItem> domLinks = List.of();
                 if (rootDoc != null) {
                     String fetchedTitle = htmlHandler.getTitle(rootDoc);
-                    if (!fetchedTitle.isEmpty()) {
+                    // 串流平台常對爬蟲回傳只有「Netflix」之類的通用標題，所以保留 Tavily 給的片名
+                    boolean keepTavilyTitle = rootPage.isDirectlyPlayable()
+                        && rootPage.getTitle() != null && !rootPage.getTitle().isEmpty();
+                    if (!fetchedTitle.isEmpty() && !keepTavilyTitle) {
                         rootPage.setTitle(fetchedTitle);
                     }
                     normalizeLongSocialTitle(rootPage);

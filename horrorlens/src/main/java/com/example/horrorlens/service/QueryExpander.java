@@ -355,6 +355,25 @@ public class QueryExpander {
         return hasCjk ? ("\"《" + coreTitle + "》\" 線上看") : ("\"" + coreTitle + "\" streaming");
     }
 
+    /**
+     * 組出「找可直接播放的正版頁面」用的搜尋字串，SearchEngine 會限定只在串流平台網域裡搜尋。
+     *
+     * <p>先拿掉使用者自己打的「線上看、哪裡看」等字，再統一補上「線上看」（英文等其他語言補 watch）。
+     * 例：「咒怨 哪裡看」→「咒怨 線上看」。
+     *
+     * @param input 使用者輸入
+     * @return 搜尋字串；輸入為空時回傳空字串
+     */
+    public String buildStreamingQuery(String input) {
+        String clean = sanitize(input);
+        if (clean.isEmpty()) return "";
+        String core = clean.replaceAll("(?i)(線上看|哪裡看|哪里看|串流|正版|片源|\\bwatch( online)?\\b|\\bstreaming\\b)", " ")
+                           .trim().replaceAll("\\s+", " ");
+        if (core.isEmpty()) core = "恐怖片";
+        boolean hasHan = core.codePoints().anyMatch(Character::isIdeographic);
+        return core + (hasHan ? " 線上看" : " watch");
+    }
+
     // 短英文實體精確化：
     // 若使用者輸入 2~10 個字元的純英數字（例如 "It"、"Us"、"Nope"、"M3GAN"），加上雙引號避免被當成一般英文介系詞或代名詞
     private String formatExactEntityIfShortLatin(String text) {
@@ -449,7 +468,8 @@ public class QueryExpander {
     // =========================================================================
     private String sanitize(String input) {
         if (input == null) return "";
-        String trimmed = input.trim();
+        // 0. 先把 emoji 翻成文字（👻 → 鬼），否則下面的符號清理會把它刪掉
+        String trimmed = EmojiInterpreter.interpret(input).trim();
         // 1. 偵測是否夾帶 SQL 語法、HTML <script> 標籤或 Java/JS 程式碼片段，若是則直接清空拒絕處理
         if (trimmed.matches("(?i).*(\\{.*\\}|;|</?script|public\\s+static|void\\s+main|function\\s*\\(|select\\s+.+\\s+from).*")) {
             return "";

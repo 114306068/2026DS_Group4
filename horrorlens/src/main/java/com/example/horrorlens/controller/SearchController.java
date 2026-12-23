@@ -2,6 +2,7 @@ package com.example.horrorlens.controller;
 
 import com.example.horrorlens.model.WebTree;
 import com.example.horrorlens.service.AiReranker;
+import com.example.horrorlens.service.EmojiInterpreter;
 import com.example.horrorlens.service.QueryExpander;
 import com.example.horrorlens.service.RelativeKeywordExtractor;
 import com.example.horrorlens.service.SearchEngine;
@@ -100,7 +101,12 @@ public class SearchController {
             QueryExpander.DetectedQuery detected = searchEngine.analyzeQuery(trimmedQuery);
             // 2. 執行搜尋，3. 從結果萃取最多 8 個相關關鍵字
             List<WebTree> trees = searchEngine.search(trimmedQuery, apiKey);
-            List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, trimmedQuery, 8);
+            // 有 emoji 時用翻譯後的文字萃取，並把翻譯結果顯示在畫面上（沒有 emoji 時兩者相同，不顯示）
+            String interpretedQuery = EmojiInterpreter.interpret(trimmedQuery);
+            List<String> relativeKeywords = relativeKeywordExtractor.extract(trees, interpretedQuery, 8);
+            if (!interpretedQuery.equals(trimmedQuery)) {
+                model.addAttribute("emojiMeaning", interpretedQuery);
+            }
 
             // 4. 有搜到東西才記進自動補全記憶池，避免把打錯字的查詢也推薦給別人
             if (!trees.isEmpty()) {
@@ -136,7 +142,7 @@ public class SearchController {
     @GetMapping("/api/suggest")
     @ResponseBody
     public List<String> suggest(@RequestParam(value = "q", defaultValue = "") String q) {
-        String clean = q.trim();
+        String clean = EmojiInterpreter.interpret(q).trim();
         if (clean.isEmpty()) {
             return List.of();
         }

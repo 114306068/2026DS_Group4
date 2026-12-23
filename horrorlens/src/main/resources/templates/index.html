@@ -561,6 +561,9 @@
                     <i class="fa-solid fa-terminal text-[10px] text-amber-500"></i>
                     <span th:text="${nativeQuery != null ? nativeQuery : query}">파묘 공포 영화</span>
                 </span>
+                <span th:if="${emojiMeaning != null}"
+                      class="bg-stone-950 px-2.5 py-1 rounded border border-stone-800 text-stone-200"
+                      th:text="'Emoji 判斷：' + ${query} + ' → ' + ${emojiMeaning}">Emoji 判斷：👻 → 鬼</span>
                 <span th:if="${aiStatusMessage != null}"
                       th:classappend="${aiActive} ? 'border-purple-700/60 bg-purple-950/50 text-purple-200' : 'border-amber-800/60 bg-amber-950/40 text-amber-300'"
                       class="px-2.5 py-1 rounded border inline-flex items-center gap-1.5">
@@ -667,6 +670,14 @@
                             收錄關聯影評與延伸頁面: <strong class="text-stone-200" th:text="${tree.root.children.size()}">2</strong> 篇
                         </span>
                     </div>
+
+                    <a th:if="${tree.root.page.directlyPlayable}"
+                       th:href="${tree.root.page.url}" target="_blank" rel="noopener noreferrer"
+                       title="前往正版平台播放，可能需要該平台會員"
+                       class="ml-auto text-emerald-300 hover:text-emerald-200 flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-700/60 transition-colors">
+                        <i class="fa-solid fa-play text-[10px]"></i>
+                        <span>立即觀看</span>
+                    </a>
 
                     <button
                         th:if="${!tree.root.children.isEmpty()}"
@@ -1239,6 +1250,7 @@
                 'netflix.com', 'disneyplus.com', 'hamivideo.hinet.net', 'myvideo.net.tw',
                 'video.friday.tw', 'catchplay.com', 'primevideo.com', 'tv.apple.com',
                 'max.com', 'hbogoasia', 'linetv.tw', 'ani.gamer.com.tw', 'iq.com', 'wetv.vip',
+                'kktv.me', 'litv.tv', 'ptsplus.tv', 'giloo.ist', 'shudder.com', 'mubi.com', 'tubitv.com',
                 'wavve.com', 'tving.com', 'coupangplay.com', 'u-next.jp'
             ];
             const SOCIAL_DOMAINS = [

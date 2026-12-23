@@ -85,8 +85,46 @@ public class WebPage {
     private static final List<String> LEGAL_STREAMING_DOMAINS = List.of(
         "netflix.com", "disneyplus.com", "hamivideo.hinet.net", "myvideo.net.tw",
         "video.friday.tw", "catchplay.com", "primevideo.com", "tv.apple.com",
-        "max.com", "hbogoasia.tw", "linetv.tw", "ani.gamer.com.tw", "iq.com", "wetv.vip"
+        "max.com", "hbomax.com", "hbogoasia.tw", "linetv.tw", "ani.gamer.com.tw", "iq.com", "wetv.vip",
+        "kktv.me", "litv.tv", "ptsplus.tv", "giloo.ist", "shudder.com", "mubi.com", "tubitv.com"
     );
+
+    /**
+     * 「單一作品頁」的網址特徵，例如 netflix.com/title/81599888、catchplay.com/tw/video/xxx。
+     * 平台首頁、分類頁、說明頁沒有這種路徑，點進去不能直接播放。
+     */
+    private static final Pattern PLAYABLE_PATH = Pattern.compile(
+        "/(title|titles|watch|movie|movies|play|video|detail|details|product|film|films|album|drama|vod|programs)/[^/?#]+"
+            + "|/browse/entity-|/animevideo\\.php\\?",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    /** 使用者沒有特別說「線上看」時，可直接播放的正版頁面仍優先排前面的加分 */
+    private static final double PLAYABLE_BONUS = 45.0;
+
+    /** 提供給 SearchEngine，限定只在正版串流平台搜尋 */
+    public static List<String> streamingDomains() {
+        return LEGAL_STREAMING_DOMAINS;
+    }
+
+    /**
+     * 這一頁是不是正版串流平台。比對主機名稱而不是整串網址，
+     * 避免 imax.com 因為包含 "max.com" 而被誤認成串流平台。
+     */
+    private boolean isLegalStreamingSite() {
+        if (this.url == null) return false;
+        String host = this.url.toLowerCase().replaceFirst("^https?://", "").replaceFirst("[/:?#].*$", "");
+        return LEGAL_STREAMING_DOMAINS.stream().anyMatch(d -> host.equals(d) || host.endsWith("." + d));
+    }
+
+    /**
+     * 是否為「點進去就能播放」的正版作品頁：正版串流平台 + 單一作品的網址。
+     * 畫面上的「立即觀看」按鈕也用這個判斷。實際播放仍可能需要平台會員或受地區限制。
+     */
+    public boolean isDirectlyPlayable() {
+        // 愛奇藝的 /wiki/.../album/... 是文字介紹頁，不能播放
+        return isLegalStreamingSite() && !this.url.contains("/wiki/") && PLAYABLE_PATH.matcher(this.url).find();
+    }
 
 
     // 權威影視資料庫與專業影評網站白名單（如 IMDb、爛番茄、維基百科、開眼電影網等）
@@ -736,7 +774,7 @@ public class WebPage {
         if (matchedDistinctTerms == 0) return 0.0;
 
         String lowerUrl = this.url != null ? this.url.toLowerCase() : "";
-        boolean isStreaming = LEGAL_STREAMING_DOMAINS.stream().anyMatch(lowerUrl::contains);
+        boolean isStreaming = isLegalStreamingSite();
         boolean isVideoPlatform = lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be");
 
         if (!isStreaming && !isVideoPlatform) {
@@ -764,15 +802,16 @@ public class WebPage {
      * 意圖加分：使用者想做的事和網站類型吻合時大幅加分。
      *
      * <ul>
-     *   <li>查詢含「線上看 / 串流 / netflix」等 + 正版串流網站 + 標題含主題 → +110；</li>
+     *   <li>查詢含「線上看 / 串流 / netflix」等 + 正版串流網站 + 標題含主題 → +110，可直接播放的作品頁 → +130；</li>
      *   <li>查詢含「影評 / 解析 / 結局」等 + 權威影視網站、YouTube 或標題有影評字眼 + 標題含主題 → +75；</li>
+     *   <li>查詢沒有「想了解」意圖 + 可直接播放的正版作品頁 + 標題含主題 → +45；</li>
      *   <li>都不符合 → 0。</li>
      * </ul>
      * 「標題含主題」指標題出現至少一個不是意圖詞的查詢詞，避免只因「線上看」三個字就加分。
      *
      * @param userQueryTerms 查詢詞
      * @param safeTitle      標題
-     * @return 0、75 或 110
+     * @return 0、45、75、110 或 130
      */
 
     private double computeIntentBoost(List<String> userQueryTerms, String safeTitle) {
@@ -785,7 +824,7 @@ public class WebPage {
         boolean wantsToWatch = WATCH_INTENT_SIGNALS.stream().anyMatch(joinedQuery::contains);
         boolean wantsInfo = INFO_INTENT_SIGNALS.stream().anyMatch(joinedQuery::contains);
 
-        boolean isStreamingSite = LEGAL_STREAMING_DOMAINS.stream().anyMatch(lowerUrl::contains);
+        boolean isStreamingSite = isLegalStreamingSite();
         boolean isWikiOrReviewSite = AUTHORITY_MOVIE_DOMAINS.stream().anyMatch(lowerUrl::contains)
             || lowerUrl.contains("youtube.com")
             || lowerTitle.contains("影評") || lowerTitle.contains("解析")
@@ -797,10 +836,16 @@ public class WebPage {
             .anyMatch(t -> countKeyword(safeTitle, t) > 0);
 
         if (wantsToWatch && isStreamingSite && titleMatchesCoreSubject) {
-            return 110.0;
+            // 能直接播放的作品頁再多 20，排在同平台的分類頁、介紹頁前面
+            return isDirectlyPlayable() ? 130.0 : 110.0;
         }
         if (wantsInfo && isWikiOrReviewSite && titleMatchesCoreSubject) {
             return 75.0;
+        }
+        // 沒有明講想看片，但這頁是片名相符、可直接播放的正版頁面：也優先排前面。
+        // 使用者想查影評、劇情時不加，避免播放頁擠掉他真正要找的資料
+        if (!wantsInfo && titleMatchesCoreSubject && isDirectlyPlayable()) {
+            return PLAYABLE_BONUS;
         }
         return 0.0;
     }
@@ -850,10 +895,8 @@ public class WebPage {
             }
         }
 
-        for (String domain : LEGAL_STREAMING_DOMAINS) {
-            if (lowerUrl.contains(domain)) {
-                return 22.0;
-            }
+        if (isLegalStreamingSite()) {
+            return 22.0;
         }
 
         for (String domain : AUTHORITY_MOVIE_DOMAINS) {
