@@ -242,7 +242,8 @@ public class SearchEngine {
         // ---- 4. 平行建樹計分 ----
         List<WebTree> trees = buildWebTreesParallel(new ArrayList<>(mergedPages.values()), scoringTerms, isEnglishInput);
         // ---- 5. 規則排序，只留前 25 筆（也就是送給 AI 的數量） ----
-        List<WebTree> ranked = ranker.rank(trees);
+        // 先排除不同網站的相同內容，空出的名額由後面的結果遞補，也不浪費 AI 評分
+        List<WebTree> ranked = DuplicateFilter.removeDuplicates(ranker.rank(trees));
 
         if (ranked.size() > 25) {
             ranked = new ArrayList<>(ranked.subList(0, 25));

@@ -102,6 +102,14 @@ public class WebPage {
     /** 使用者沒有特別說「線上看」時，可直接播放的正版頁面仍優先排前面的加分 */
     private static final double PLAYABLE_BONUS = 45.0;
 
+    /** 常見的簡體專用字，和 {@link #TRADITIONAL_CHARS} 逐字對應 */
+    private static final String SIMPLIFIED_CHARS =
+        "这们说电剧评导险观线为时间问题简经过还进种让结给谁讲认识视频网页费载资讯华语鸟鱼龙灵异惊恶闪诅厉阴杀剑爱红门开关长乐东车书见马风飞战头实现发么众亲样创妈遗动级兴边应类难离队阳场伤杂顾预颜录钟铁银错闻阅际陆荐获营虑补规访译词详误请读调贞质购贴较输达运连适选针梦满灭热爷猎个无";
+
+    /** 上面那些字的繁體寫法 */
+    private static final String TRADITIONAL_CHARS =
+        "這們說電劇評導險觀線為時間問題簡經過還進種讓結給誰講認識視頻網頁費載資訊華語鳥魚龍靈異驚惡閃詛厲陰殺劍愛紅門開關長樂東車書見馬風飛戰頭實現發麼眾親樣創媽遺動級興邊應類難離隊陽場傷雜顧預顏錄鐘鐵銀錯聞閱際陸薦獲營慮補規訪譯詞詳誤請讀調貞質購貼較輸達運連適選針夢滿滅熱爺獵個無";
+
     /** 提供給 SearchEngine，限定只在正版串流平台搜尋 */
     public static List<String> streamingDomains() {
         return LEGAL_STREAMING_DOMAINS;
@@ -124,6 +132,16 @@ public class WebPage {
     public boolean isDirectlyPlayable() {
         // 愛奇藝的 /wiki/.../album/... 是文字介紹頁，不能播放
         return isLegalStreamingSite() && !this.url.contains("/wiki/") && PLAYABLE_PATH.matcher(this.url).find();
+    }
+
+    /** 把常見的簡體專用字換成繁體，讓同一篇文章的繁簡版本可以比對（只涵蓋常見字，不是完整轉換） */
+    public static String toTraditional(String text) {
+        StringBuilder result = new StringBuilder(text);
+        for (int i = 0; i < result.length(); i++) {
+            int index = SIMPLIFIED_CHARS.indexOf(result.charAt(i));
+            if (index >= 0) result.setCharAt(i, TRADITIONAL_CHARS.charAt(index));
+        }
+        return result.toString();
     }
 
 
