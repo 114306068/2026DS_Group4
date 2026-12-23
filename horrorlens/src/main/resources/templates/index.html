@@ -657,6 +657,8 @@
                      class="mb-2.5 px-3 py-1.5 rounded-lg bg-purple-950/25 border border-purple-900/40 text-xs text-purple-200/90 flex items-center gap-2">
                     <i class="fa-solid fa-robot text-purple-400 text-[11px] shrink-0"></i>
                     <span th:text="${tree.aiReason}">AI 語意評審理由</span>
+                    <span th:if="${tree.aiVerdict != null}" th:text="${tree.aiVerdict}"
+                          class="ml-auto shrink-0 font-reel-mono text-[11px] text-purple-300/80">意見相近 · Claude 9 / Gemini 8</span>
                 </div>
 
                 <p class="highlightable text-sm text-stone-300/90 leading-relaxed mb-4 line-clamp-3" th:text="${tree.root.page.snippet}">

@@ -121,7 +121,8 @@ public class SearchController {
             model.addAttribute("detectedLangLabel", detected.langLabel());
             model.addAttribute("nativeQuery", detected.expandedQuery());
             model.addAttribute("aiStatusMessage", aiReranker.getLastStatusMessage());
-            model.addAttribute("aiActive", aiReranker.isAiActive());
+            // 這次結果真的有 AI 評分才顯示為啟用；AI 沒回應而退回規則排序時顯示警示色
+            model.addAttribute("aiActive", trees.stream().anyMatch(t -> t.getAiScore() != null));
         }
 
         return "index";

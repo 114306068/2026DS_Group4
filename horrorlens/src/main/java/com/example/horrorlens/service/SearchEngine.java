@@ -299,7 +299,11 @@ public class SearchEngine {
 
         // ---- 7. 存入快取 ----
         if (usingDefaultKey && !qualifiedResults.isEmpty()) {
-            searchCache.put(cacheKey, new CachedSearch(System.currentTimeMillis(), qualifiedResults));
+            // 有設定 AI 但這次沒回應（rerank 原封不動回傳 candidatePool）：這份規則排序只保留 1 分鐘，
+            // 否則 AI 恢復後，同一個查詢還會連續 15 分鐘看到沒有 AI 評分的結果
+            boolean aiFellBack = aiReranker.isAiActive() && finalResults == candidatePool;
+            long savedAt = System.currentTimeMillis() - (aiFellBack ? CACHE_TTL_MS - 60_000L : 0L);
+            searchCache.put(cacheKey, new CachedSearch(savedAt, qualifiedResults));
         }
         return qualifiedResults;
     }

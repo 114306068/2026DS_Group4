@@ -32,7 +32,8 @@
   * 內建涵蓋全球主要恐怖片語系的 `FILM`（影視語境）、`HORROR`（恐怖類型與經典片名實體）、`NEGATIVE`（盜版站點與無關廣告）權重表。
   * 具備 **標題 ×5 / 內文 ×2** 加權、**核心詞命中門檻**、**稀疏內文平台補償**（避免 Netflix / YouTube 等 SPA 頁面因內文較少被長篇部落格碾壓）與 **盜版網站零容忍淘汰機制**。
 * **AI 語意混合重排 (`AiReranker`) & 動態關聯推薦 (`RelativeKeywordExtractor`)**
-  * 支援串接 Anthropic Claude 模型對前 8 名候選進行 0–10 分語意相關度評估，以 **`0.6 × AI分數 + 0.4 × 規則分數`** 進行最終混合排序（未設定 AI 金鑰時自動無縫退回純規則排序）。
+  * Claude 與 Gemini 同時對前 25 名候選獨立給 0–10 分並交叉比對：意見相近取平均，相差 4 分以上往較低分靠攏；再以 **`0.8 × AI分數 + 0.2 × 規則分數`** 算出 0–100 的恐怖指數。
+  * 只設定其中一個金鑰也能運作；AI 逾時或出錯時自動退回純規則排序，並暫停使用該 AI 60 秒，避免後續搜尋繼續等待。
   * 自動從高分結果中動態萃取書名號《片名》、引號「專有名詞」與延伸觀影意圖，生成底部「其他人也搜尋了以下項目」推薦卡片。
 * **沉浸式 35mm 午夜影院前端介面 (`index.html`)**
   * 具備放映機光影特效、智慧來源分類篩選標籤（全部檔案、正版串流、影音社群、深度影評、電影百科、片單情報）、關鍵字螢光標記、Google 風格即時自動補全下拉選單，以及支援自訂 Tavily API Key 的本地儲存視窗。
@@ -145,6 +146,7 @@
    $env:TAVILY_API_KEY="tvly-你的API金鑰"
    # 若需啟用 AI 語意混合重排（選填）：
    $env:ANTHROPIC_API_KEY="sk-ant-你的API金鑰"
+   $env:GEMINI_API_KEY="你的Gemini金鑰"
    ```
 
 3. **啟動 Spring Boot 伺服器**：
@@ -168,6 +170,12 @@
 | `ANTHROPIC_ENABLED` | `true` | 是否啟用 Claude AI 語意混合重排 |
 | `ANTHROPIC_API_KEY` | *(空)* | Anthropic API 金鑰（未設定時自動採用純規則排序） |
 | `ANTHROPIC_MODEL` | `claude-haiku-4-5` | 語意評審所使用的模型名稱 |
+| `GEMINI_ENABLED` | `true` | 是否啟用 Gemini 評審 |
+| `GEMINI_API_KEY` | *(空)* | Google Gemini API 金鑰 |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini 評審所使用的模型名稱 |
+| `AI_WEIGHT` | `0.8` | AI 在恐怖指數中的比重（0–1） |
+| `AI_TIMEOUTSECONDS` | `12` | 整體最多等待 AI 幾秒 |
+| `AI_GRACESECONDS` | `3` | 其中一個 AI 答完後，最多再等另一個幾秒 |
 
 ---
 

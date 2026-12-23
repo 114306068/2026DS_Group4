@@ -107,7 +107,7 @@ public class WebTree {
      * 樹的總分，也就是畫面上顯示的「恐怖指數」。
      *
      * <p>一開始是規則分數（{@link #computeScore} 算出）；有開 AI 時，
-     * AiReranker 會用 {@code root.setNodeScore(...)} 把它改成「規則分 × AI 倍數」，
+     * AiReranker 會用 {@code root.setNodeScore(...)} 把它改成 AI 與規則混合的 0–100 分，
      * 之後的排序與顯示都用改過的值。
      *
      * @return 根節點的 nodeScore
@@ -123,10 +123,12 @@ public class WebTree {
     /** AI 給的一句話點評；未評分時為 null */
     private String aiReason;
     /**
-     * 混合分數 (0–1)：0.8 × AI 分數/10 + 0.2 × 規則分數/最高規則分數；AI 給 0–4 分時再乘 0.2。
+     * 混合分數 (0–1)：AI 比重 × AI 分數/10 + 規則比重 × 規則分數/最高規則分數；AI 判定無關時再乘 0.4。
      * 目前只在恐怖指數相同時當第二排序鍵。未經 AI 排序時為 null。
      */
     private Double blendedScore;
+    /** 兩個 AI 的比對結果，例如「意見相近 · Claude 9 / Gemini 8」；未評分時為 null */
+    private String aiVerdict;
     /** AI 策展導讀（只會設定在 AI 排序後的第一名上） */
     private String aiCuratorSummary;
     /** AI 建議的延伸搜尋詞（只會設定在 AI 排序後的第一名上） */
@@ -161,6 +163,16 @@ public class WebTree {
     /** @return AI 一句話理由；未評分時為 null */
     public String getAiReason() {
         return aiReason;
+    }
+
+    /** @return 兩個 AI 的比對結果；未評分時為 null */
+    public String getAiVerdict() {
+        return aiVerdict;
+    }
+
+    /** @param aiVerdict 兩個 AI 的比對結果 */
+    public void setAiVerdict(String aiVerdict) {
+        this.aiVerdict = aiVerdict;
     }
 
     /** 混合排序分數 0–1；未經 AI 排序時退回規則分數 */
