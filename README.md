@@ -173,8 +173,8 @@
 | `GEMINI_ENABLED` | `true` | 是否啟用 Gemini 評審 |
 | `GEMINI_API_KEY` | *(空)* | Google Gemini API 金鑰 |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini 評審所使用的模型名稱 |
-| `AI_TIMEOUTSECONDS` | `12` | 整體最多等待 AI 幾秒 |
-| `AI_GRACESECONDS` | `3` | 其中一個 AI 答完後，最多再等另一個幾秒 |
+| `AI_TIMEOUTSECONDS` | `20` | 整體最多等待 AI 幾秒 |
+| `AI_GRACESECONDS` | `12` | 其中一個 AI 答完後，最多再等另一個幾秒 |
 
 ---
 

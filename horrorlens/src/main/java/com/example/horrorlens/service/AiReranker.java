@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -51,8 +52,8 @@ import java.util.concurrent.TimeUnit;
  *
  * <p><b>4. AI 沒回應時快速退回規則排序：</b>
  * <ul>
- *   <li>整體最多等 {@code ai.timeoutSeconds} 秒（預設 12）；</li>
- *   <li>其中一個先答完，另一個最多再等 {@code ai.graceSeconds} 秒（預設 3），等不到就只用先答完的；</li>
+ *   <li>整體最多等 {@code ai.timeoutSeconds} 秒（預設 20）；</li>
+ *   <li>其中一個先答完，另一個最多再等 {@code ai.graceSeconds} 秒（預設 12），等不到就只用先答完的；</li>
  *   <li>逾時或出錯的 AI 暫停使用 60 秒，這段期間的搜尋不再等它；</li>
  *   <li>晚到的結果仍會存進快取，之後查同樣的內容可以直接使用。</li>
  * </ul>
@@ -68,12 +69,12 @@ public class AiReranker {
     private static final int MAX_CANDIDATES = 25;
     /** 每筆摘要最多送幾個字，控制提示詞長度與費用 */
     private static final int MAX_SNIPPET_CHARS = 220;
-    /** 回應長度上限；25 筆短評加導讀約 1000–1500 token */
+    /** 回應長度上限；實際長度由提示詞控制，點評越短回應越快 */
     private static final int MAX_OUTPUT_TOKENS = 2500;
     /** AI 結果快取最多存幾筆 */
     private static final int CACHE_MAX_ENTRIES = 128;
     /** 單次 API 連線的上限。比整體等待時間長，讓晚到的結果還有機會存進快取 */
-    private static final Duration API_TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration API_TIMEOUT = Duration.ofSeconds(30);
     /** 失敗或逾時後，暫停使用該 AI 多久（毫秒） */
     private static final long COOLDOWN_MS = 60_000L;
     /** 兩個 AI 相差幾分以上算「意見分歧」 */
@@ -102,11 +103,11 @@ public class AiReranker {
     private String anthropicBaseUrl;
 
     /** 整體最多等 AI 幾秒 */
-    @Value("${ai.timeoutSeconds:12}")
+    @Value("${ai.timeoutSeconds:20}")
     private long timeoutSeconds;
 
     /** 第一個 AI 答完後，最多再等另一個幾秒 */
-    @Value("${ai.graceSeconds:3}")
+    @Value("${ai.graceSeconds:12}")
     private long graceSeconds;
 
     private final GeminiClient geminiClient;
@@ -121,6 +122,9 @@ public class AiReranker {
      * <p>注意：這是全站共用的欄位，多人同時搜尋時，看到的可能是別人那次搜尋的狀態。
      */
     private volatile String lastStatusMessage = "AI 語意重排尚未初始化";
+
+    /** 還在等回應的請求。再搜同樣內容時接著等同一個，不重複呼叫，避免付兩次費用 */
+    private final Map<String, CompletableFuture<Analysis>> inFlight = new ConcurrentHashMap<>();
 
     /** 每個 AI 暫停使用到什麼時候；沒有紀錄代表可用 */
     private final Map<Provider, Long> cooldownUntil = Collections.synchronizedMap(new HashMap<>());
@@ -334,9 +338,14 @@ public class AiReranker {
             } else if (System.currentTimeMillis() < cooldownUntil.getOrDefault(provider, 0L)) {
                 problems.put(provider, "暫停使用中");
             } else {
-                running.put(provider, CompletableFuture.supplyAsync(
-                    () -> ask(provider, prompt, provider + "|" + cacheKey, problems), aiPool
-                ));
+                String requestKey = provider + "|" + cacheKey;
+                CompletableFuture<Analysis> mine = new CompletableFuture<>();
+                CompletableFuture<Analysis> pending = inFlight.putIfAbsent(requestKey, mine);
+                if (pending == null) {
+                    mine.completeAsync(() -> ask(provider, prompt, requestKey, problems), aiPool);
+                    mine.whenComplete((a, e) -> inFlight.remove(requestKey, mine));
+                }
+                running.put(provider, pending != null ? pending : mine);
             }
         }
 
@@ -458,8 +467,8 @@ public class AiReranker {
         sb.append("  (1) 使用者輸入為無意義亂碼/隨機字元（如 t8 y7），無法對應任何真實電影或主題；\n");
         sb.append("  (2) 候選網頁完全未提及使用者查詢的電影或主題（例如僅為一般「80年代恐怖片單」、「其他電影影評」或「劇本寫作教學」）；\n");
         sb.append("  (3) 非影視內容（餐廳、社會新聞、購物廣告）、內容農場搬運百科或標籤聚合列表頁。\n\n");
-        sb.append("每一筆都要評分。輸出欄位：i = 候選編號，s = 分數（整數），r = 20 字以內的繁體中文點評；");
-        sb.append("curatorSummary = 65 字以內的整體午夜策展導讀，suggestedRefinements = 2~4 個延伸探索關鍵詞。\n");
+        sb.append("每一筆都要評分。輸出欄位：i = 候選編號，s = 分數（整數），r = 12 字以內的繁體中文點評（0~4 分的網頁留空字串）；");
+        sb.append("curatorSummary = 40 字以內的整體午夜策展導讀，suggestedRefinements = 2~4 個延伸探索關鍵詞。\n");
         sb.append("只輸出一行 JSON，不要任何多餘文字：\n");
         sb.append("{\"curatorSummary\":\"...\",\"suggestedRefinements\":[\"詞1\",\"詞2\"],\"items\":[{\"i\":0,\"s\":9,\"r\":\"...\"}]}\n\n");
 
